@@ -255,6 +255,7 @@ void Soloud::setDelaySamples(handle aVoiceHandle, unsigned int aSamples)
 
 void Soloud::setVisualizationEnable(bool aEnable)
 {
+	lockAudioMutex_internal();
 	if (aEnable)
 	{
 		mFlags |= ENABLE_VISUALIZATION;
@@ -263,6 +264,7 @@ void Soloud::setVisualizationEnable(bool aEnable)
 	{
 		mFlags &= ~ENABLE_VISUALIZATION;
 	}
+	unlockAudioMutex_internal();
 }
 
 result Soloud::setSpeakerPosition(unsigned int aChannel, float aX, float aY, float aZ)

@@ -1149,6 +1149,8 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 	}
 #endif
 
+	lockAudioMutex_internal();
+
 	{
 		// setFPUOptimizedRegs does some things that causes all math to consider really tiny values as zero, which
 		// helps performance.
@@ -1165,8 +1167,6 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 	float globalVolume[2];
 	mStreamTime += buffertime;
 	mLastClockedTime = 0;
-
-	lockAudioMutex_internal();
 
 	// Read and update global volume inside mutex
 	globalVolume[0] = mGlobalVolume;
@@ -1262,9 +1262,6 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 		}
 	}
 
-	unlockAudioMutex_internal();
-
-	// The mutex is released from here on, so stay out of mScratch: seek() discards into it under the lock. Clip in place instead.
 	// Note: clipping channels*aStride, not channels*aSamples, so we're possibly clipping some unused data.
 	// The buffers should be large enough for it, we just may do a few bytes of unneccessary work.
 	mMixer->clip_samples(mOutputScratch.mData, mOutputScratch.mData, aStride, mChannels, globalVolume[0], globalVolume[1], mPostClipScaler, mFlags & CLIP_ROUNDOFF);
@@ -1309,6 +1306,8 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 			}
 		}
 	}
+
+	unlockAudioMutex_internal();
 }
 
 void Soloud::mix(void *aBuffer, unsigned int aSamples, SAMPLE_FORMAT aFormat)

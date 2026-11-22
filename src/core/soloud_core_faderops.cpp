@@ -114,13 +114,14 @@ void Soloud::fadeGlobalVolume(float aTo, time aTime)
 {
 	lockAudioMutex_internal();
 	float from = getGlobalVolume();
-	unlockAudioMutex_internal();
 	if (aTime <= 0 || aTo == from)
 	{
+		unlockAudioMutex_internal();
 		setGlobalVolume(aTo);
 		return;
 	}
 	mGlobalVolumeFader.set(from, aTo, aTime, mStreamTime);
+	unlockAudioMutex_internal();
 }
 
 void Soloud::oscillateVolume(handle aVoiceHandle, float aFrom, float aTo, time aTime)
@@ -183,6 +184,8 @@ void Soloud::oscillateGlobalVolume(float aFrom, float aTo, time aTime)
 		setGlobalVolume(aTo);
 		return;
 	}
+	lockAudioMutex_internal();
 	mGlobalVolumeFader.setLFO(aFrom, aTo, aTime, mStreamTime);
+	unlockAudioMutex_internal();
 }
 } // namespace SoLoud
