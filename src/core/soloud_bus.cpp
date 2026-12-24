@@ -156,6 +156,7 @@ void Bus::findBusHandle()
 	{
 		// Find the channel the bus is playing on to calculate handle..
 		int i;
+		mSoloud->lockAudioMutex_internal();
 		for (i = 0; mChannelHandle == 0 && i < (signed)mSoloud->mHighestVoice; i++)
 		{
 			if (mSoloud->mVoice[i] == mInstance)
@@ -163,6 +164,7 @@ void Bus::findBusHandle()
 				mChannelHandle = mSoloud->getHandleFromVoice_internal(i);
 			}
 		}
+		mSoloud->unlockAudioMutex_internal();
 	}
 }
 
