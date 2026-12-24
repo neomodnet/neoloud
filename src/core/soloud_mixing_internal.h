@@ -108,12 +108,10 @@ inline constexpr unsigned int size(unsigned int aBufferSize, unsigned int aChann
 class MixerAVX final : public Mixer
 {
 	friend Mixer;
-	// Created by Mixer::createMixer()
-	MixerAVX() = default;
+	// Created by Mixer::get()
+	constexpr MixerAVX() = default;
 
 public:
-	~MixerAVX() override = default;
-
 	MixerAVX(const MixerAVX &) = delete;
 	MixerAVX &operator=(const MixerAVX &) = delete;
 	MixerAVX(MixerAVX &&) = delete;
@@ -134,12 +132,10 @@ public:
 class MixerSSE final : public Mixer
 {
 	friend Mixer;
-	// Created by Mixer::createMixer()
-	MixerSSE() = default;
+	// Created by Mixer::get()
+	constexpr MixerSSE() = default;
 
 public:
-	~MixerSSE() override = default;
-
 	MixerSSE(const MixerSSE &) = delete;
 	MixerSSE &operator=(const MixerSSE &) = delete;
 	MixerSSE(MixerSSE &&) = delete;

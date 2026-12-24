@@ -686,9 +686,10 @@ result WavStream::loaddrmp3(File *fp)
 
 result WavStream::loadffmpeg(File *fp)
 {
-	result retval = !FFmpeg::FFmpegLoader::isAvailable() ? FILE_LOAD_FAILED : SO_NO_ERROR;
-	if (retval != SO_NO_ERROR)
-		return retval;
+	if (!mFFmpegRef)
+		mFFmpegRef = FFmpeg::LibraryRef::acquire();
+	if (!mFFmpegRef)
+		return FILE_LOAD_FAILED;
 
 	fp->seek(0);
 	FFmpeg::FFmpegDecoder *decoder = FFmpeg::open(fp);

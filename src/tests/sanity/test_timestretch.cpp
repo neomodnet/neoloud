@@ -59,28 +59,6 @@ double impulseFrame(int aIndex)
 	return (double)aIndex * IMPULSE_PERIOD + IMPULSE_OFFSET;
 }
 
-// float WAV file in memory (interleaved when aChannels > 1), for the codec seek path
-std::vector<unsigned char> makeWavFile(const std::vector<float> &aSamples, unsigned short aChannels = 1)
-{
-	std::vector<unsigned char> file(44 + aSamples.size() * sizeof(float));
-	auto put32 = [&](size_t aAt, unsigned int aValue) { memcpy(&file[aAt], &aValue, 4); };
-	auto put16 = [&](size_t aAt, unsigned short aValue) { memcpy(&file[aAt], &aValue, 2); };
-	memcpy(&file[0], "RIFF", 4);
-	put32(4, (unsigned int)file.size() - 8);
-	memcpy(&file[8], "WAVEfmt ", 8);
-	put32(16, 16);
-	put16(20, 3); // IEEE float
-	put16(22, aChannels);
-	put32(24, RATE);
-	put32(28, RATE * sizeof(float) * aChannels);
-	put16(32, sizeof(float) * aChannels);
-	put16(34, 32);
-	memcpy(&file[36], "data", 4);
-	put32(40, (unsigned int)(aSamples.size() * sizeof(float)));
-	memcpy(&file[44], aSamples.data(), aSamples.size() * sizeof(float));
-	return file;
-}
-
 // the left channel of a stretch of playback, with the source frame the engine reported at the start of each buffer
 struct Capture
 {
@@ -653,7 +631,7 @@ void checkMultichannel(SoLoud::Soloud &aSoloud, const std::vector<float> &aImpul
 	for (size_t i = 0; i < aImpulses.size(); i++)
 		for (unsigned short c = 0; c < channels; c++)
 			interleaved[i * channels + c] = aImpulses[i];
-	std::vector<unsigned char> file = makeWavFile(interleaved, channels);
+	std::vector<unsigned char> file = makeWavFile(interleaved, RATE, channels);
 	SoLoud::WavStream stream;
 	CHECK(stream.loadMem(file.data(), (unsigned int)file.size(), false, false) == SoLoud::SO_NO_ERROR);
 	SoLoud::handle h = start(aSoloud, stream, 1.5, 1.0);
@@ -790,7 +768,7 @@ void testTimeStretch()
 	std::vector<float> impulses(IMPULSE_FRAMES, 0.0f);
 	for (unsigned int i = IMPULSE_OFFSET; i < IMPULSE_FRAMES; i += IMPULSE_PERIOD)
 		impulses[i] = 1.0f;
-	std::vector<unsigned char> wavFile = makeWavFile(impulses);
+	std::vector<unsigned char> wavFile = makeWavFile(impulses, RATE);
 	SoLoud::Wav wav; // generic tape seek
 	wav.loadRawWave(impulses.data(), IMPULSE_FRAMES, (float)RATE, 1, true, false);
 	SoLoud::WavStream stream; // codec seek
@@ -825,7 +803,7 @@ void testTimeStretch()
 	// a 3 second source for the loop test, so that the loop comes round twice within a few seconds
 	SoLoud::Wav loopWav;
 	loopWav.loadRawWave(impulses.data(), RATE * 3, (float)RATE, 1, true, false);
-	std::vector<unsigned char> loopWavFile = makeWavFile(std::vector<float>(impulses.begin(), impulses.begin() + RATE * 3));
+	std::vector<unsigned char> loopWavFile = makeWavFile(std::vector<float>(impulses.begin(), impulses.begin() + RATE * 3), RATE);
 	SoLoud::WavStream loopStream;
 	res = loopStream.loadMem(loopWavFile.data(), (unsigned int)loopWavFile.size(), false, false);
 	CHECK_RES(res);

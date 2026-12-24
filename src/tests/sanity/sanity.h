@@ -30,6 +30,7 @@ distribution.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 #include "soloud.h"
 #include "soloud_wav.h"
@@ -206,6 +207,8 @@ static const unsigned int BACKEND = SoLoud::Soloud::NULLDRIVER;
 // helper functions
 void generateTestWave(SoLoud::Wav &aWav);
 void generateTimingTestWave(SoLoud::Wav &aWav, unsigned int sampleCount, unsigned int sampleRate);
+// float WAV file in memory (interleaved when aChannels > 1), for the codec paths
+std::vector<unsigned char> makeWavFile(const std::vector<float> &aSamples, unsigned int aSampleRate, unsigned short aChannels = 1);
 long getmsec();
 
 // test functions
@@ -219,6 +222,7 @@ void testCore();
 void testSpeech();
 void testPosition();
 void testLoudness();
+void testFFmpegLifetime();
 void testRelativePlaySpeedTiming();
 void testMixer();
 void testPlanarMix();

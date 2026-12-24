@@ -25,18 +25,30 @@ freely, subject to the following restrictions:
 #ifndef SOLOUD_FFMPEG_H
 #define SOLOUD_FFMPEG_H
 
-#include <string>
+#include <memory>
 
-namespace SoLoud::FFmpeg::FFmpegLoader
+namespace SoLoud::FFmpeg
 {
-// main loader interface
+// Keeps the dynamically loaded FFmpeg libraries loaded: they are unloaded along with the last one of these.
+// Needed for as long as any decoder is open. Wavs/WavStreams hold on to one from the first time they need FFmpeg until they are destroyed,
+// which covers their instances too, since those can't outlive them. Every Soloud instance also has one, so that the libraries aren't loaded
+// again for each source while there is an engine.
+class LibraryRef final
+{
+public:
+	// doesn't load anything by itself, see acquire()
+	LibraryRef();
+	~LibraryRef();
 
-// these functions will be no-ops if compiled without ffmpeg support
+	LibraryRef(const LibraryRef &) = delete;
+	LibraryRef &operator=(const LibraryRef &) = delete;
+	LibraryRef(LibraryRef &&) = delete;
+	LibraryRef &operator=(LibraryRef &&) = delete;
 
-bool isAvailable(); // will initialize as needed
-void cleanup();
-std::string getErrorDetails();
-} // namespace SoLoud::FFmpeg::FFmpegLoader
+	// also loads the libraries if nothing else has already, returns nullptr if they are unavailable (or if compiled without ffmpeg support)
+	static std::unique_ptr<LibraryRef> acquire();
+};
+} // namespace SoLoud::FFmpeg
 
 // only try to build with ffmpeg support IFF:
 //   - we want the feature
@@ -56,10 +68,10 @@ namespace FFmpeg
 // ffmpeg decoder handle (opaque)
 struct FFmpegDecoder;
 
-// load audio data to memory using ffmpeg
+// load audio data to memory using ffmpeg, the caller must hold a LibraryRef
 result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsigned int *aChannels, float *aSampleRate);
 
-// direct decoder interface (similar to dr_* decoders)
+// direct decoder interface (similar to dr_* decoders), the caller must hold a LibraryRef for as long as the decoder is open
 FFmpegDecoder *open(File *aFile, bool oneshot = false);
 void close(FFmpegDecoder *decoder);
 unsigned int getChannels(FFmpegDecoder *decoder);

@@ -26,8 +26,9 @@ freely, subject to the following restrictions:
 #pragma message("building with ffmpeg support")
 
 #include <array>
-#include <atomic>
+#include <cstddef>
 #include <mutex>
+#include <new>
 #include <string>
 
 #if defined(_WIN32) || defined(_WIN64)
@@ -114,12 +115,25 @@ OBJHANDLE s_libswresample{nullptr};
 OBJHANDLE s_libavcodec{nullptr};
 OBJHANDLE s_libavformat{nullptr};
 
-std::mutex s_init_mutex;
-std::atomic<bool> s_initialized{false};
-bool s_available{false};
+struct LoaderState
+{
+	std::mutex mutex; // protects everything up to loadFailed, the library handles, and (while not loaded) the function pointers
+	unsigned int refs{0};
+	bool loaded{false};
+	bool loadFailed{false}; // so that it's not attempted (and logged) again for each file
 
-// initialization state
-std::string s_errorDetails{""};
+	// The log callback must be thread-safe, according to the ffmpeg docs
+	std::mutex logMutex;
+	int logPrintPrefix{0}; // this makes no sense but is required
+};
+
+// never destroyed, because sources may still be around during static destruction
+LoaderState &state()
+{
+	alignas(LoaderState) static std::byte storage[sizeof(LoaderState)];
+	static LoaderState *const instance = new (storage) LoaderState;
+	return *instance;
+}
 
 // TODO: This should probably be consolidated and documented instead of duplicating it everywhere, but probably good enough for now.
 int parse_log_level_from_env()
@@ -155,10 +169,6 @@ int parse_log_level_from_env()
 	return default_level;
 }
 
-// The log callback must be thread-safe, according to the ffmpeg docs
-std::mutex ff_log_mutex;
-int ff_log_print_prefix{0}; // this makes no sense but is required
-
 void ff_log_callback(void *avcl, int level, const char *fmt, va_list vl)
 {
 	if (level >= 0)
@@ -168,9 +178,10 @@ void ff_log_callback(void *avcl, int level, const char *fmt, va_list vl)
 		return;
 
 	std::array<char, 1024> log_line;
-	std::lock_guard<std::mutex> lk(ff_log_mutex);
+	LoaderState &s = state();
+	std::lock_guard<std::mutex> lk(s.logMutex);
 
-	int written = av_log_format_line2(avcl, level, fmt, vl, log_line.data(), static_cast<int>(log_line.size()), &ff_log_print_prefix);
+	int written = av_log_format_line2(avcl, level, fmt, vl, log_line.data(), static_cast<int>(log_line.size()), &s.logPrintPrefix);
 	if (written <= 0)
 		return;
 
@@ -186,9 +197,13 @@ void ff_log_callback(void *avcl, int level, const char *fmt, va_list vl)
 	SoLoud::logStderr("%s", log_line.data());
 }
 
-// assumes that the init mutex is held
+// assumes that the state mutex is held
 void cleanup_internal()
 {
+	// libavutil stays loaded if something else in the process uses it too, so don't leave our callback in there
+	if (av_log_set_callback && av_log_default_callback)
+		av_log_set_callback(av_log_default_callback);
+
 #define RESET_LIB(libname) \
 	if (!!(s_lib##libname)) \
 	{ \
@@ -214,7 +229,7 @@ struct FFmpegFuncset
 	int libversion;           // e.g. 61
 };
 
-bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets)
+bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets, std::string &errorDetails)
 {
 	for (auto &funcset : ffmpeg_funcsets)
 	{
@@ -223,14 +238,14 @@ bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets)
 
 		if (!(*funcset.libhandle_ref = LIBLOAD(trypath1.c_str())) && !(*funcset.libhandle_ref = LIBLOAD(trypath2.c_str())))
 		{
-			s_errorDetails += "Failed to load " + funcset.bare_libname + "-" + std::to_string(funcset.libversion) + " (error: " + LIBGETERROR() + ")\n";
+			errorDetails += "Failed to load " + funcset.bare_libname + "-" + std::to_string(funcset.libversion) + " (error: " + LIBGETERROR() + ")\n";
 			return false;
 		}
 
 #define LOAD_LIB_FUNCS_BODY(fname) \
 	failed_count += !((fname) = reinterpret_cast<fname##_t>(LIBFUNC(current_library_outer_macro, #fname))); \
 	if (!(fname)) \
-		s_errorDetails += missing_prefix_outer_macro + #fname + "\n";
+		errorDetails += missing_prefix_outer_macro + #fname + "\n";
 
 		/* then load the functions using the x-macro list for the current lib */
 		const std::string missing_prefix_outer_macro = "Missing " + funcset.bare_libname + " function: "; /* for passing into the x-macro expansion */
@@ -258,7 +273,7 @@ bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets)
 
 		if (failed_count > 0)
 		{
-			s_errorDetails += "Failed to load " + std::to_string(failed_count) + " " + funcset.bare_libname + " functions\n";
+			errorDetails += "Failed to load " + std::to_string(failed_count) + " " + funcset.bare_libname + " functions\n";
 			return false;
 		}
 		// else continue to loading the next library
@@ -267,7 +282,8 @@ bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets)
 	return true;
 }
 
-bool init_internal()
+// assumes that the state mutex is held
+bool init_internal(std::string &errorDetails)
 {
 #define FUNCSETDEF(libname, ver) \
 	FFmpegFuncset \
@@ -301,7 +317,7 @@ bool init_internal()
 	bool succeeded = false;
 	for (const auto &set : supported_ffmpeg_version_sets)
 	{
-		if (!load_full_ff_lib(set))
+		if (!load_full_ff_lib(set, errorDetails))
 		{
 			// try the next set of versions
 			cleanup_internal();
@@ -326,7 +342,7 @@ bool init_internal()
 	}
 	else
 	{
-		s_errorDetails += "Dysfunctional av_malloc\n";
+		errorDetails += "Dysfunctional av_malloc\n";
 		cleanup_internal();
 		return false;
 	}
@@ -335,72 +351,76 @@ bool init_internal()
 	av_log_set_level(parse_log_level_from_env());
 	av_log_set_callback(ff_log_callback);
 
-	s_errorDetails = "";
 	return true;
 }
 } // namespace
-
-bool isAvailable()
-{
-	if (s_initialized.load(std::memory_order_relaxed))
-		return s_available;
-
-	std::lock_guard<std::mutex> lk(s_init_mutex);
-	if (s_initialized.load(std::memory_order_acquire))
-		return s_available;
-
-	s_available = init_internal();
-	if (!s_available)
-		SoLoud::logStderr("Failed to load FFmpeg %s\n", s_errorDetails.c_str());
-
-	s_initialized.store(true, std::memory_order_release);
-
-	return s_available;
-}
-
-// Wavs/WavStreams will load ffmpeg as needed, when the SoLoud instance is destroyed it will call this
-void cleanup()
-{
-	if (!s_initialized.load(std::memory_order_acquire))
-		return;
-
-	std::lock_guard<std::mutex> lk(s_init_mutex);
-
-	// reset these first
-	s_available = false;
-	s_initialized.store(false, std::memory_order_release);
-
-	cleanup_internal();
-}
-
-std::string getErrorDetails()
-{
-	return s_errorDetails;
-}
-
 } // namespace SoLoud::FFmpeg::FFmpegLoader
+
+namespace SoLoud::FFmpeg
+{
+using namespace FFmpegLoader;
+
+LibraryRef::LibraryRef()
+{
+	LoaderState &s = state();
+	std::lock_guard<std::mutex> lk(s.mutex);
+
+	s.refs++;
+}
+
+std::unique_ptr<LibraryRef> LibraryRef::acquire()
+{
+	auto ref = std::make_unique<LibraryRef>();
+
+	LoaderState &s = state();
+	std::lock_guard<std::mutex> lk(s.mutex);
+
+	if (!s.loaded)
+	{
+		if (s.loadFailed)
+			return nullptr;
+
+		std::string errorDetails;
+		if (!init_internal(errorDetails))
+		{
+			s.loadFailed = true;
+			SoLoud::logStderr("Failed to load FFmpeg %s\n", errorDetails.c_str());
+			return nullptr;
+		}
+		s.loaded = true;
+	}
+
+	return ref;
+}
+
+LibraryRef::~LibraryRef()
+{
+	LoaderState &s = state();
+	std::lock_guard<std::mutex> lk(s.mutex);
+
+	if (--s.refs == 0 && s.loaded)
+	{
+		cleanup_internal();
+		s.loaded = false;
+	}
+}
+} // namespace SoLoud::FFmpeg
 
 #else
 #pragma message("building without ffmpeg support")
 
-#include <string>
+#include "soloud_ffmpeg.h"
 
 // dummy implementation to avoid ifdefs elsewhere
-namespace SoLoud::FFmpeg::FFmpegLoader
+namespace SoLoud::FFmpeg
 {
-bool isAvailable()
+std::unique_ptr<LibraryRef> LibraryRef::acquire()
 {
-	return false;
+	return nullptr;
 }
-// main interface
-void cleanup()
-{
-	;
-}
-std::string getErrorDetails()
-{
-	return "FFmpeg support was not compiled in.";
-}
-} // namespace SoLoud::FFmpeg::FFmpegLoader
+
+LibraryRef::LibraryRef() = default;
+LibraryRef::~LibraryRef() = default;
+} // namespace SoLoud::FFmpeg
 
 #endif

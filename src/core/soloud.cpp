@@ -30,6 +30,8 @@ freely, subject to the following restrictions:
 #include "soloud_thread.h"
 #include "soloud_timestretch.h"
 
+#include "audiosource/wav/soloud_ffmpeg.h"
+
 #include <climits>
 #include <cmath> // sin
 #include <stdio.h>
@@ -47,7 +49,6 @@ namespace SoLoud
 
 using namespace mixing;
 
-std::unique_ptr<Mixer> Soloud::mMixer{nullptr};
 Soloud::Soloud()
 {
 	// Initialize alignment masks and such.
@@ -58,11 +59,10 @@ Soloud::Soloud()
 	u = u & ~(_EM_INVALID | /*_EM_DENORMAL |*/ _EM_ZERODIVIDE | _EM_OVERFLOW /*| _EM_UNDERFLOW  | _EM_INEXACT*/);
 	_controlfp(u, _MCW_EM);
 #endif
-	// Create the runtime-dispatched mixer.
-	if (!mMixer)
-	{
-		mMixer.reset(Mixer::createMixer());
-	}
+	mMixer = &Mixer::get();
+	// This is just to avoid FFmpeg load/unload churn while a Soloud instance is still alive,
+	// but it doesn't load it immediately.
+	mFFmpegRef = std::make_unique<FFmpeg::LibraryRef>();
 
 	mResampler = SOLOUD_DEFAULT_RESAMPLER;
 	mInsideAudioThreadMutex = false;
@@ -129,12 +129,6 @@ Soloud::Soloud()
 	m3dSpeakerPosition = {};
 }
 
-namespace FFmpeg::FFmpegLoader
-{
-// don't need the entire header here
-extern void cleanup();
-} // namespace FFmpeg::FFmpegLoader
-
 Soloud::~Soloud()
 {
 	deinit();
@@ -146,11 +140,6 @@ Soloud::~Soloud()
 	for (i = 0; i < mVoiceGroupCount; i++)
 		delete[] mVoiceGroup[i];
 	delete[] mVoiceGroup;
-
-	// As the final step, unload any FFmpeg libraries we might have dynamically loaded (through Wavs/WavStreams).
-	// Maybe slightly out of place, but there's no point in overcomplicating matters. We know for sure that it's safe
-	// to do at this point.
-	FFmpeg::FFmpegLoader::cleanup();
 }
 
 void Soloud::deinit()

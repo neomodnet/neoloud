@@ -19,28 +19,6 @@ double decodeFrame(float aSample)
 {
 	return ((double)aSample - 0.1) / 0.8 * FRAMES;
 }
-
-// the same ramp as a float WAV file in memory, for the codec seek path
-std::vector<unsigned char> makeWavFile(const std::vector<float> &aRamp)
-{
-	std::vector<unsigned char> file(44 + aRamp.size() * sizeof(float));
-	auto put32 = [&](size_t aAt, unsigned int aValue) { memcpy(&file[aAt], &aValue, 4); };
-	auto put16 = [&](size_t aAt, unsigned short aValue) { memcpy(&file[aAt], &aValue, 2); };
-	memcpy(&file[0], "RIFF", 4);
-	put32(4, (unsigned int)file.size() - 8);
-	memcpy(&file[8], "WAVEfmt ", 8);
-	put32(16, 16);
-	put16(20, 3); // IEEE float
-	put16(22, 1);
-	put32(24, SRC_RATE);
-	put32(28, SRC_RATE * sizeof(float));
-	put16(32, sizeof(float));
-	put16(34, 32);
-	memcpy(&file[36], "data", 4);
-	put32(40, (unsigned int)(aRamp.size() * sizeof(float)));
-	memcpy(&file[44], aRamp.data(), aRamp.size() * sizeof(float));
-	return file;
-}
 } // namespace
 
 // Stream position vs. what actually plays, across seeks and loop wraps
@@ -49,7 +27,7 @@ void testPosition()
 	std::vector<float> ramp(FRAMES);
 	for (unsigned int i = 0; i < FRAMES; i++)
 		ramp[i] = (float)(0.1 + 0.8 * (double)i / FRAMES);
-	std::vector<unsigned char> wavFile = makeWavFile(ramp);
+	std::vector<unsigned char> wavFile = makeWavFile(ramp, SRC_RATE);
 
 	SoLoud::Soloud soloud;
 	// no roundoff clipping, so the ramp comes through untouched

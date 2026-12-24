@@ -36,30 +36,28 @@ freely, subject to the following restrictions:
 
 namespace SoLoud::mixing
 {
-// Factory
-Mixer *Mixer::createMixer()
+Mixer &Mixer::get()
 {
 #if !defined(SOLOUD_DISABLE_SIMD)
 	const unsigned int CPUType = detectCPUextensions();
 #if defined(SOLOUD_SUPPORT_AVX2)
 	if (CPUType & CPUFEATURE_AVX2)
 	{
-		return new MixerAVX();
+		static constinit MixerAVX mixerAVX;
+		return mixerAVX;
 	}
-	else
 #endif
 #if defined(SOLOUD_SUPPORT_SSE2)
-	    if (CPUType & CPUFEATURE_SSE2)
+	if (CPUType & CPUFEATURE_SSE2)
 	{
-		return new MixerSSE();
+		static constinit MixerSSE mixerSSE;
+		return mixerSSE;
 	}
-	else
 #endif
 #endif
-	{
-		// Base implementation.
-		return new Mixer();
-	}
+	// Base implementation.
+	static constinit Mixer mixer;
+	return mixer;
 }
 
 namespace

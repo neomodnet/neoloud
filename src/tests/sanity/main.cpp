@@ -196,6 +196,27 @@ void generateTimingTestWave(SoLoud::Wav &aWav, unsigned int sampleCount, unsigne
 	delete[] buf;
 }
 
+std::vector<unsigned char> makeWavFile(const std::vector<float> &aSamples, unsigned int aSampleRate, unsigned short aChannels)
+{
+	std::vector<unsigned char> file(44 + aSamples.size() * sizeof(float));
+	auto put32 = [&](size_t aAt, unsigned int aValue) { memcpy(&file[aAt], &aValue, 4); };
+	auto put16 = [&](size_t aAt, unsigned short aValue) { memcpy(&file[aAt], &aValue, 2); };
+	memcpy(&file[0], "RIFF", 4);
+	put32(4, (unsigned int)file.size() - 8);
+	memcpy(&file[8], "WAVEfmt ", 8);
+	put32(16, 16);
+	put16(20, 3); // IEEE float
+	put16(22, aChannels);
+	put32(24, aSampleRate);
+	put32(28, aSampleRate * sizeof(float) * aChannels);
+	put16(32, sizeof(float) * aChannels);
+	put16(34, 32);
+	memcpy(&file[36], "data", 4);
+	put32(40, (unsigned int)(aSamples.size() * sizeof(float)));
+	memcpy(&file[44], aSamples.data(), aSamples.size() * sizeof(float));
+	return file;
+}
+
 namespace
 {
 struct TestEntry
@@ -219,6 +240,7 @@ static const TestEntry gTestTable[] = {
     {.name = "speech",         .func = testSpeech,                  .isBench = false, .usesLastKnown = true },
     {.name = "position",       .func = testPosition,                .isBench = false, .usesLastKnown = false},
     {.name = "loudness",       .func = testLoudness,                .isBench = false, .usesLastKnown = false},
+    {.name = "ffmpeg",         .func = testFFmpegLifetime,          .isBench = false, .usesLastKnown = false},
     {.name = "mixer",          .func = testMixer,                   .isBench = false, .usesLastKnown = false},
     {.name = "planar",         .func = testPlanarMix,               .isBench = false, .usesLastKnown = false},
     {.name = "timestretch",    .func = testTimeStretch,             .isBench = false, .usesLastKnown = false},

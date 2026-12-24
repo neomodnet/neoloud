@@ -25,12 +25,18 @@ freely, subject to the following restrictions:
 #ifndef SOLOUD_WAV_H
 #define SOLOUD_WAV_H
 
+#include <memory>
+
 #include "soloud_audiosource.h"
 
 struct stb_vorbis;
 
 namespace SoLoud
 {
+namespace FFmpeg
+{
+class LibraryRef;
+}
 class Wav;
 class File;
 class MemoryFile;
@@ -62,22 +68,19 @@ class Wav : public AudioSource
 	result testAndLoadFile(MemoryFile *aReader);
 
 	bool mPreferFFmpeg;
+	std::unique_ptr<FFmpeg::LibraryRef> mFFmpegRef; // set once a load has needed FFmpeg, and kept so that the next one doesn't have to load it again
 
 public:
 	float *mData{nullptr};
 	unsigned int mSampleCount{0};
 
-	Wav(bool preferFFmpeg = false)
-	    : AudioSource(),
-	      mPreferFFmpeg(preferFFmpeg)
-	{
-	}
+	Wav(bool preferFFmpeg = false);
 	~Wav() override;
 
 	Wav(const Wav &) = delete;
 	Wav &operator=(const Wav &) = delete;
-	Wav(Wav &&) = default;
-	Wav &operator=(Wav &&) = default;
+	Wav(Wav &&) noexcept;
+	Wav &operator=(Wav &&) noexcept;
 
 	result load(const char *aFilename);
 	result loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true);

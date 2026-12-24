@@ -80,6 +80,15 @@ bool WavInstance::hasEnded()
 	return false;
 }
 
+Wav::Wav(bool preferFFmpeg)
+    : AudioSource(),
+      mPreferFFmpeg(preferFFmpeg)
+{
+}
+
+Wav::Wav(Wav &&) noexcept = default;
+Wav &Wav::operator=(Wav &&) noexcept = default;
+
 Wav::~Wav()
 {
 	stop();
@@ -368,9 +377,10 @@ result Wav::loadflac(MemoryFile *aReader)
 
 result Wav::loadffmpeg(MemoryFile *aReader)
 {
-	result retval = !FFmpeg::FFmpegLoader::isAvailable() ? FILE_LOAD_FAILED : SO_NO_ERROR;
-	if (retval != SO_NO_ERROR)
-		return retval;
+	if (!mFFmpegRef)
+		mFFmpegRef = FFmpeg::LibraryRef::acquire();
+	if (!mFFmpegRef)
+		return FILE_LOAD_FAILED;
 
 	float *data = nullptr;
 	unsigned int channels = 2, sampleCount = 0;

@@ -41,6 +41,10 @@ freely, subject to the following restrictions:
 
 namespace SoLoud
 {
+namespace FFmpeg
+{
+class LibraryRef;
+}
 class AudioSource;
 class AudioSourceInstance;
 class Bus;
@@ -551,8 +555,10 @@ public:
 	// Rest of the stuff is used internally.
 
 	// Runtime-dispatched low-level mixing things (soloud_ll_mixing.h)
-	// Static because it doesn't actually hold any state, so it can be used externally if one wishes to (not recommended)
-	static std::unique_ptr<mixing::Mixer> mMixer;
+	mixing::Mixer *mMixer;
+
+	// Keeps the FFmpeg libraries loaded between the sources which need them, once one has
+	std::unique_ptr<FFmpeg::LibraryRef> mFFmpegRef;
 
 	// Mix N samples * M channels. Called by other mix_ functions.
 	void mix_internal(unsigned int aSamples, unsigned int aStride);

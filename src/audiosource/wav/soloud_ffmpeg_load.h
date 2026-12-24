@@ -77,6 +77,7 @@ namespace SoLoud::FFmpeg::FFmpegLoader::FFmpegFuncs
 	X(av_frame_free) \
 	X(av_frame_unref) \
 	X(av_free) \
+	X(av_log_default_callback) \
 	X(av_log_set_callback) \
 	X(av_log_format_line2) \
 	X(av_log_set_level) \

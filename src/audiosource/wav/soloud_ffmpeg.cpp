@@ -277,7 +277,7 @@ static void convertFrameToBuffer(FFmpegDecoder *decoder)
 
 FFmpegDecoder *open(File *aFile, bool oneshot)
 {
-	if (!FFmpegLoader::isAvailable() || !aFile)
+	if (!aFile)
 		return nullptr;
 
 	auto *decoder = new FFmpegDecoder();

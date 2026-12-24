@@ -31,7 +31,6 @@ namespace SoLoud
 {
 
 class AudioSourceInstance;
-class Soloud;
 
 // For use by backends to specify which format they'd like from the mixer.
 namespace mixing
@@ -63,18 +62,16 @@ inline constexpr unsigned int sampleSize(SAMPLE_FORMAT aFormat)
 
 class Mixer
 {
-private:
-	friend Soloud;
-	static Mixer *createMixer();
-
 protected:
-	Mixer() = default;
+	constexpr Mixer() = default;
+	~Mixer() = default; // not virtual, since nothing owns a Mixer (see get())
 	// For deduplication between implementations
 	static void handleResampleRemainder(unsigned int i, float *src, float *dst, unsigned int outputSamples, double srcPosition, double stepSize,
 	                                    unsigned int availableInput, unsigned int lookahead);
 
 public:
-	virtual ~Mixer() = default;
+	// The implementation for the current CPU. It has no state, and is valid at any point in the lifetime of the program.
+	static Mixer &get();
 
 	Mixer(const Mixer &) = delete;
 	Mixer &operator=(const Mixer &) = delete;

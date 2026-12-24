@@ -46,7 +46,8 @@ namespace SoLoud
 namespace FFmpeg
 {
 struct FFmpegDecoder;
-}
+class LibraryRef;
+} // namespace FFmpeg
 namespace MPG123
 {
 struct MPG123Decoder;
@@ -123,6 +124,7 @@ class WavStream : public AudioSource
 	drmp3_uint32 mMp3SeekPointCount;
 
 	bool mPreferFFmpeg;
+	std::unique_ptr<FFmpeg::LibraryRef> mFFmpegRef; // set once a load has needed FFmpeg, and kept so that the next one doesn't have to load it again
 
 public:
 	WAVSTREAM_FILETYPE mFiletype;

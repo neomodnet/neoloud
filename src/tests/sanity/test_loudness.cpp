@@ -1,6 +1,16 @@
 #include "sanity.h"
 
 #include "soloud_loudness.h"
+#include "soloud_wavstream.h"
+
+#include <memory>
+
+#if defined(__SANITIZE_ADDRESS__) && !defined(_WIN32) && __has_include(<sanitizer/lsan_interface.h>)
+#include <sanitizer/lsan_interface.h>
+#define IGNORE_LEAKS_IN_SCOPE() __lsan::ScopedDisabler lsanDisabler
+#else
+#define IGNORE_LEAKS_IN_SCOPE()
+#endif
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
 
@@ -109,6 +119,52 @@ void testLoudness()
 	CHECK(res == SoLoud::SO_NO_ERROR);
 	CHECK(shortLufs != (float)-HUGE_VAL);
 	PRINTINFO("Loudness of 100ms sine: %.2f LUFS\n", shortLufs);
+}
+
+// A source decoding through FFmpeg has to keep it loaded, whatever engines and other sources come and go in the meantime
+void testFFmpegLifetime()
+{
+	constexpr unsigned int sampleRate = 44100;
+	constexpr unsigned int chunk = 512;
+	std::vector<float> sine(chunk * 100);
+	for (size_t i = 0; i < sine.size(); i++)
+		sine[i] = 0.5f * std::sin(2.0f * (float)M_PI * 440.0f * (float)i / (float)sampleRate);
+	std::vector<unsigned char> wavFile = makeWavFile(sine, sampleRate);
+
+	SoLoud::WavStream stream(/*preferFFmpeg=*/true);
+	SoLoud::result res;
+	{
+		// this is what loads the libraries, some of whose own dependencies leak a bit when they are unloaded again
+		IGNORE_LEAKS_IN_SCOPE();
+		res = stream.loadMem(wavFile.data(), (unsigned int)wavFile.size(), false, false);
+	}
+	CHECK(res == SoLoud::SO_NO_ERROR);
+	if (stream.mFiletype != SoLoud::WAVSTREAM_FFMPEG)
+	{
+		PRINTINFO("FFmpeg is unavailable, skipping\n");
+		return;
+	}
+
+	std::unique_ptr<SoLoud::AudioSourceInstance> instance{stream.createInstance()};
+	instance->init(stream, 0);
+
+	std::vector<float> decoded(sine.size());
+	for (size_t i = 0; i < sine.size(); i += chunk)
+	{
+		if (i == sine.size() / 2)
+		{
+			SoLoud::Soloud soloud;
+			res = soloud.init(0, SoLoud::Soloud::NULLDRIVER);
+			CHECK(res == SoLoud::SO_NO_ERROR);
+			SoLoud::WavStream other(/*preferFFmpeg=*/true);
+			res = other.loadMem(wavFile.data(), (unsigned int)wavFile.size(), false, false);
+			CHECK(res == SoLoud::SO_NO_ERROR);
+			CHECK(other.mFiletype == SoLoud::WAVSTREAM_FFMPEG);
+			soloud.play(other);
+		}
+		CHECK(instance->getAudio(&decoded[i], chunk, chunk) == chunk);
+	}
+	CHECK(decoded == sine);
 }
 
 // NOLINTEND(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
