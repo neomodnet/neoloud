@@ -25,6 +25,8 @@ freely, subject to the following restrictions:
 #include "soloud.h"
 #include "soloud_thread.h"
 
+#include <atomic>
+
 namespace SoLoud
 {
 struct SoLoudNosoundData
@@ -34,7 +36,7 @@ struct SoLoudNosoundData
 	int mSamples;
 	int mSamplerate;
 	Thread::ThreadHandle mThreadHandle;
-	bool mRunning;
+	std::atomic<bool> mRunning;
 	SoLoudNosoundData()
 	{
 		mBuffer.clear();
@@ -42,7 +44,7 @@ struct SoLoudNosoundData
 		mSamples = 0;
 		mSamplerate = 0;
 		mThreadHandle = nullptr;
-		mRunning = 0;
+		mRunning = false;
 	}
 };
 
@@ -60,7 +62,7 @@ static void nosoundThread(void *aParam)
 		{
 			Thread::sleep(1);
 			t = Thread::getTimeMillis() - startwait;
-		} while (t < delay);
+		} while (t < delay && data->mRunning);
 		overflow = t - delay;
 	}
 }

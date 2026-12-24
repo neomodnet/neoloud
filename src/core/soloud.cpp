@@ -137,8 +137,6 @@ extern void cleanup();
 
 Soloud::~Soloud()
 {
-	// let's stop all sounds before deinit, so we don't mess up our mutexes
-	stopAll();
 	deinit();
 	unsigned int i;
 	for (i = 0; i < FILTERS_PER_STREAM; i++)
@@ -157,21 +155,21 @@ Soloud::~Soloud()
 
 void Soloud::deinit()
 {
-	// Make sure no audio operation is currently pending
-	lockAudioMutex_internal();
-	unlockAudioMutex_internal();
-	SOLOUD_ASSERT(!mInsideAudioThreadMutex);
+	// Shut the backend down first, so that no mix can run alongside the rest of the teardown. Don't hold the audio mutex around this:
+	// the cleanup waits for the audio callback to finish, and the callback may be waiting for the mutex.
+	if (mBackendCleanupFunc)
+		mBackendCleanupFunc(this);
+	mBackendCleanupFunc = nullptr;
+	mBackendPauseFunc = nullptr;
+	mBackendResumeFunc = nullptr;
+	mBackendID = 0;
+	mBackendString = nullptr;
 	stopAll();
 #ifdef __EMSCRIPTEN__
 	for (int i = 0; i < mDeferredDeleteCount; i++)
 		delete mDeferredDeletes[i];
 	mDeferredDeleteCount = 0;
 #endif
-	if (mBackendCleanupFunc)
-		mBackendCleanupFunc(this);
-	mBackendCleanupFunc = nullptr;
-	mBackendID = 0;
-	mBackendString = nullptr;
 	if (mAudioThreadMutex)
 		Thread::destroyMutex(mAudioThreadMutex);
 	mAudioThreadMutex = nullptr;
