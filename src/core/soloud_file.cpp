@@ -60,6 +60,18 @@ unsigned int File::read32()
 	return d;
 }
 
+DiskFile::DiskFile()
+    : File()
+{
+	// Sentinel value, for caching length.
+	mLength = (unsigned int)-1;
+}
+DiskFile::DiskFile(FILE *fp)
+    : DiskFile()
+{
+	mFileHandle = fp;
+}
+
 unsigned int DiskFile::read(unsigned char *aDst, unsigned int aBytes)
 {
 	return (unsigned int)fread(aDst, 1, aBytes, mFileHandle);

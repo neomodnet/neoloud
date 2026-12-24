@@ -64,17 +64,8 @@ protected:
 class DiskFile : public File
 {
 public:
-	DiskFile()
-	    : File()
-	{
-		// Sentinel value, for caching length.
-		mLength = (unsigned int)-1;
-	}
-	DiskFile(FILE *fp)
-	    : DiskFile()
-	{
-		mFileHandle = fp;
-	}
+	DiskFile();
+	DiskFile(FILE *fp);
 
 	// Construct with a filename directly
 	DiskFile(const char *aFilename);
