@@ -86,9 +86,6 @@ Wav::Wav(bool preferFFmpeg)
 {
 }
 
-Wav::Wav(Wav &&) noexcept = default;
-Wav &Wav::operator=(Wav &&) noexcept = default;
-
 Wav::~Wav()
 {
 	stop();

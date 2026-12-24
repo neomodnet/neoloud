@@ -79,8 +79,8 @@ public:
 
 	Wav(const Wav &) = delete;
 	Wav &operator=(const Wav &) = delete;
-	Wav(Wav &&) noexcept;
-	Wav &operator=(Wav &&) noexcept;
+	Wav(Wav &&) = delete;
+	Wav &operator=(Wav &&) = delete;
 
 	result load(const char *aFilename);
 	result loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true);
