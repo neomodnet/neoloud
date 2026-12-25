@@ -26,63 +26,7 @@ distribution.
 #include "soloud_internal.h"
 #include "soloud.h"
 
-#define MINIAUDIO_IMPLEMENTATION
-
-#ifdef __linux__
-#define MA_DEFAULT_PERIOD_SIZE_IN_MILLISECONDS_LOW_LATENCY 5 // smaller period size results in less crackling when auto-negotiated? idk why
-#endif
-
-#if defined(_WIN32) || defined(_WIN64) || defined(_MSC_VER)
-#define MA_COINIT_VALUE \
-	0x2 // apartment-threaded (there's some weird workaround that miniaudio does with multithreaded init which i'm not sure is required for our use case)
-#define MA_DEFAULT_PERIOD_SIZE_IN_MILLISECONDS_LOW_LATENCY 1 // this seems to safely auto-renegotiate to the lowest period size anyways
-#endif
-
-// disable unneeded miniaudio features, we just want playback functionality
-#define MA_NO_DECODING
-#define MA_NO_ENCODING
-#define MA_NO_WAV
-#define MA_NO_FLAC
-#define MA_NO_MP3
-#define MA_NO_RESOURCE_MANAGER
-#define MA_NO_NODE_GRAPH
-#define MA_NO_ENGINE
-
-#ifdef __EMSCRIPTEN__
-#include "miniaudio-dev-0_12.h"
-#define SL_MA_VERSION 12
-#define SL_MA_BACKEND(x) ma_device_backend_##x
-#define SL_MA_BACKEND_TYPE ma_device_backend_vtable *
-#define SL_MA_CONTEXT_INIT_TYPE ma_device_backend_config
-#define SL_MA_GET_BACKEND_NAME(backend) \
-	[&]() -> const char * { \
-		ma_device_backend_info info; \
-		ma_get_device_backend_info(backend.pVTable, &info); \
-		return info.pName; \
-	}()
-#define SL_MA_GET_BACKEND_FROM_CONFIG(backend) backend.pVTable
-#define SL_MA_MAX_BACKENDS MA_MAX_STOCK_DEVICE_BACKENDS
-#define SL_MA_MAKE_CONTEXT_INIT(backend) ma_device_backend_config_init(backend, nullptr)
-#define SL_MA_MAKE_NULL_CONTEXT \
-	ma_device_backend_config {}
-#define SL_MA_BACKEND_UNDEFINED nullptr
-#define SL_MA_CONTEXT_BACKEND(context) (context).pVTable
-#define SL_MA_DEVICE_STOPPED(device) (ma_device_get_status(&(device)) == ma_device_status_stopped)
-#else
-#include "miniaudio.h"
-#define SL_MA_VERSION 11
-#define SL_MA_BACKEND(x) ma_backend_##x
-#define SL_MA_BACKEND_TYPE ma_backend
-#define SL_MA_CONTEXT_INIT_TYPE ma_backend
-#define SL_MA_GET_BACKEND_NAME(backend) ma_get_backend_name(backend)
-#define SL_MA_GET_BACKEND_FROM_CONFIG(backend) backend
-#define SL_MA_MAX_BACKENDS MA_BACKEND_COUNT
-#define SL_MA_MAKE_CONTEXT_INIT(backend) (backend)
-#define SL_MA_MAKE_NULL_CONTEXT (SL_MA_BACKEND_TYPE)(ma_backend_null + 1)
-#define SL_MA_BACKEND_UNDEFINED (SL_MA_BACKEND_TYPE)(ma_backend_null + 1)
-#define SL_MA_CONTEXT_BACKEND(context) (context).backend
-#define SL_MA_DEVICE_STOPPED(device) (ma_device_get_state(&(device)) == ma_device_state_stopped)
-#endif
+#include "soloud_miniaudio_internal.h"
 
 namespace
 {
@@ -138,6 +82,8 @@ struct MiniaudioData
 	unsigned int requestedBufferSize{0};
 	unsigned int requestedChannels{0};
 	ma_uint32 maxLogLevel{0};
+
+	MiniaudioLatency latency{device};
 
 	// flags
 	std::atomic<bool> deviceValid{true};
@@ -348,6 +294,7 @@ void soloud_miniaudio_notification_callback(const ma_device_notification *pNotif
 	case ma_device_notification_type_rerouted:
 		logStr = "[MiniAudio INFO] Device rerouted\n";
 		// device should continue working after reroute
+		data->latency.reset();
 		break;
 
 	case ma_device_notification_type_interruption_began:
@@ -362,6 +309,7 @@ void soloud_miniaudio_notification_callback(const ma_device_notification *pNotif
 
 	case ma_device_notification_type_started:
 		logStr = "[MiniAudio INFO] Device started\n";
+		data->latency.deviceStarted();
 		data->deviceValid.store(true);
 		break;
 
@@ -381,10 +329,21 @@ void soloud_miniaudio_notification_callback(const ma_device_notification *pNotif
 		SoLoud::logStdout("%s", logStr);
 }
 
+result miniaudio_get_device_latency(Soloud *aSoloud, unsigned int *pLatencyFrames, unsigned int *pCallbackFrames)
+{
+	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
+	if (!data)
+		return INVALID_PARAMETER;
+
+	return data->latency.get(pLatencyFrames, pCallbackFrames) ? SO_NO_ERROR : NOT_IMPLEMENTED;
+}
+
 void soloud_miniaudio_audiomixer(ma_device *pDevice, void *pOutput, const void * /*pInput*/, ma_uint32 frameCount)
 {
 	auto *data = static_cast<MiniaudioData *>(pDevice->pUserData);
 	auto *soloud = data->soloudInstance;
+
+	data->latency.update(frameCount);
 
 	// check if device is valid
 	if (!(data->soloudInitialized.load(std::memory_order_acquire) && data->deviceValid.load(std::memory_order_relaxed)))
@@ -440,6 +399,8 @@ void soloud_miniaudio_deinit(Soloud *aSoloud)
 	{
 		// mark as invalid to prevent any ongoing background operations from interfering
 		data->deviceValid.store(false);
+
+		data->latency.stop();
 
 		// stop and uninitialize device
 		{
@@ -837,6 +798,7 @@ result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 	// stop and uninitialize current device
 	if (data->deviceInitialized)
 	{
+		data->latency.stop();
 		ma_device_stop(&data->device);
 		ma_device_uninit(&data->device);
 		data->deviceInitialized = false;
@@ -870,6 +832,8 @@ result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 		// update SoLoud's internal configuration
 		aSoloud->postinit_internal(newSampleRate, newBufferSize, newChannels);
 	}
+
+	data->latency.reset();
 
 	// start the new device; a paused engine stays paused on it, resume() starts it
 	if (!data->paused)
@@ -1065,6 +1029,7 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 	unsigned int actualChannels = data->device.playback.channels;
 
 	aSoloud->postinit_internal(actualSampleRate, actualBufferSize, actualChannels);
+	data->latency.reset();
 	data->soloudInitialized.store(true);
 
 	aSoloud->mBackendCleanupFunc = soloud_miniaudio_deinit;
@@ -1076,6 +1041,7 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 	aSoloud->mGetCurrentDeviceFunc = miniaudio_get_current_device_info;
 	aSoloud->mSetDeviceFunc = miniaudio_set_device;
 	aSoloud->mIsDeviceLostFunc = miniaudio_is_device_lost;
+	aSoloud->mGetDeviceLatencyFunc = miniaudio_get_device_latency;
 
 	result = ma_device_start(&data->device);
 	if (result != MA_SUCCESS)

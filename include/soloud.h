@@ -68,7 +68,7 @@ struct DeviceInfo
 typedef result (*enumerateDevicesFunc)(Soloud *aSoloud);
 typedef result (*getCurrentDeviceFunc)(Soloud *aSoloud, DeviceInfo *pDeviceInfo);
 typedef result (*setDeviceFunc)(Soloud *aSoloud, const char *deviceIdentifier);
-typedef result (*getDeviceLatencyFunc)(Soloud *aSoloud, unsigned int *pLatencyFrames);
+typedef result (*getDeviceLatencyFunc)(Soloud *aSoloud, unsigned int *pLatencyFrames, unsigned int *pCallbackFrames);
 typedef result (*getBufferSizeLimitsFunc)(Soloud *aSoloud, unsigned int *pMinSize, unsigned int *pMaxSize, unsigned int *pPreferredSize, int *pGranularity);
 typedef result (*openControlPanelFunc)(Soloud *aSoloud);
 typedef bool (*isDeviceLostFunc)(Soloud *aSoloud);
@@ -257,18 +257,27 @@ public:
 	Parameters
 	----------
 	pLatencyFrames (out)
-	    Latency in sample frames at the backend sample rate, as reported by the device driver.
+	    Time between a mix callback and its first frame becoming audible, in sample frames at the
+	    backend sample rate.
+	pCallbackFrames (out, optional)
+	    Number of sample frames that a mix callback asks for, which can be very different from
+	    getBackendBufferSize(). Stream positions jump ahead by this much with every callback, so on
+	    average they are the latency plus half of this ahead of what is audible.
 
 	Return Value
 	------------
 	SO_NO_ERROR if successful; error code otherwise.
-	NOT_IMPLEMENTED if the current backend can't report latency.
+	NOT_IMPLEMENTED if the current backend can't report latency, or if it isn't known yet.
+	MiniAudio supports this for WASAPI, DirectSound, WinMM, Core Audio, PulseAudio, ALSA, JACK and
+	Web Audio. It measures both values during the first 1.5 seconds after a device is opened or
+	rerouted (Core Audio knows them immediately), and returns the same ones from then on.
+	SDL3 doesn't support this, since SDL has no way to query it.
 
 	Thread Safety
 	-------------
 	Backend dependent; ASIO only accepts calls from the thread that called init() (see BACKENDS).
 	*/
-	result getDeviceLatency(unsigned int *pLatencyFrames);
+	result getDeviceLatency(unsigned int *pLatencyFrames, unsigned int *pCallbackFrames = nullptr);
 
 	/*
 	Gets the range of buffer sizes the current playback device accepts (for init()'s aBufferSize).

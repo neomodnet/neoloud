@@ -458,7 +458,7 @@ result Soloud::getCurrentDevice(DeviceInfo *pDeviceInfo)
 	return mGetCurrentDeviceFunc(this, pDeviceInfo);
 }
 
-result Soloud::getDeviceLatency(unsigned int *pLatencyFrames)
+result Soloud::getDeviceLatency(unsigned int *pLatencyFrames, unsigned int *pCallbackFrames)
 {
 	if (!pLatencyFrames)
 		return INVALID_PARAMETER;
@@ -466,7 +466,8 @@ result Soloud::getDeviceLatency(unsigned int *pLatencyFrames)
 	if (!mGetDeviceLatencyFunc)
 		return NOT_IMPLEMENTED;
 
-	return mGetDeviceLatencyFunc(this, pLatencyFrames);
+	unsigned int unused = 0;
+	return mGetDeviceLatencyFunc(this, pLatencyFrames, pCallbackFrames ? pCallbackFrames : &unused);
 }
 
 result Soloud::getBufferSizeLimits(unsigned int *pMinSize, unsigned int *pMaxSize, unsigned int *pPreferredSize, int *pGranularity)

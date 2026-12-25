@@ -674,7 +674,7 @@ result asio_set_device(Soloud *aSoloud, const char *aDeviceIdentifier)
 	return paused ? SO_NO_ERROR : start_driver(data);
 }
 
-result asio_get_device_latency(Soloud *aSoloud, unsigned int *pLatencyFrames)
+result asio_get_device_latency(Soloud *aSoloud, unsigned int *pLatencyFrames, unsigned int *pCallbackFrames)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
 	if (!data || !data->driver || !on_init_thread(data, "getDeviceLatency"))
@@ -685,6 +685,7 @@ result asio_get_device_latency(Soloud *aSoloud, unsigned int *pLatencyFrames)
 		return UNKNOWN_ERROR;
 
 	*pLatencyFrames = outputLatency > 0 ? static_cast<unsigned int>(outputLatency) : 0;
+	*pCallbackFrames = static_cast<unsigned int>(data->bufferSize);
 	return SO_NO_ERROR;
 }
 

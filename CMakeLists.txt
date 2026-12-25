@@ -96,6 +96,7 @@ set(SOLOUD_AVX_SOURCES
 # backend sources (always include these)
 set(SOLOUD_BACKEND_SOURCES
     src/backend/miniaudio/soloud_miniaudio.cpp
+    src/backend/miniaudio/soloud_miniaudio_impl.cpp # miniaudio itself
     src/backend/nosound/soloud_nosound.cpp
     src/backend/null/soloud_null.cpp
     src/backend/sdl3/soloud_sdl3.cpp # compiles to nothing if SDL3 is unavailable
