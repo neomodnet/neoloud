@@ -859,12 +859,14 @@ result WavStream::parse(File *aFile)
 
 	if (res != SO_NO_ERROR)
 	{
+		// the MP3 decoders skip anything until something looks like a frame, so they "open" Ogg and FLAC files as noise
+		const bool tryMp3 = tag != MAKEDWORD('O', 'g', 'g', 'S') && tag != MAKEDWORD('f', 'L', 'a', 'C');
 		aFile->seek(0);
-		if (loadmpg123(aFile) == SO_NO_ERROR)
+		if (tryMp3 && loadmpg123(aFile) == SO_NO_ERROR)
 		{
 			res = SO_NO_ERROR;
 		}
-		else if (loaddrmp3(aFile) == SO_NO_ERROR)
+		else if (tryMp3 && loaddrmp3(aFile) == SO_NO_ERROR)
 		{
 			res = SO_NO_ERROR;
 		}

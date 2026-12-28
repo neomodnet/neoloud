@@ -429,12 +429,14 @@ result Wav::testAndLoadFile(MemoryFile *aReader)
 
 	if (res != SO_NO_ERROR)
 	{
+		// the MP3 decoders skip anything until something looks like a frame, so they "open" Ogg and FLAC files as noise
+		const bool tryMp3 = tag != MAKEDWORD('O', 'g', 'g', 'S') && tag != MAKEDWORD('f', 'L', 'a', 'C');
 		aReader->seek(0);
-		if (loadmpg123(aReader) == SO_NO_ERROR)
+		if (tryMp3 && loadmpg123(aReader) == SO_NO_ERROR)
 		{
 			res = SO_NO_ERROR;
 		}
-		else if (loaddrmp3(aReader) == SO_NO_ERROR)
+		else if (tryMp3 && loaddrmp3(aReader) == SO_NO_ERROR)
 		{
 			res = SO_NO_ERROR;
 		}
