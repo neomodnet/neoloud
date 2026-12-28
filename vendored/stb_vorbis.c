@@ -959,7 +959,8 @@ static void *setup_malloc(vorb *f, int sz)
       f->setup_offset += sz;
       return p;
    }
-   return sz ? malloc(sz) : NULL;
+   // NULL means out of memory to the callers, but an empty codebook (OptiVorbis writes those) needs zero bytes
+   return malloc(sz ? sz : 1);
 }
 
 static void setup_free(vorb *f, void *p)
