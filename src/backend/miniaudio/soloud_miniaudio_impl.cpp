@@ -301,6 +301,27 @@ double get_winmm_latency(const ma_device &device, double secondsWritten, ma_proc
 
 } // namespace
 
+void miniaudio_wait_for_room([[maybe_unused]] ma_device &aDevice)
+{
+#if SL_MA_VERSION < 12 && defined(MA_HAS_WASAPI)
+	const auto &wasapi = aDevice.wasapi;
+	if (aDevice.pContext->backend != ma_backend_wasapi || aDevice.playback.shareMode == ma_share_mode_exclusive ||
+	    wasapi.pMappedBufferPlayback) // in the middle of a period
+		return;
+
+	// low latency streams have a fixed buffer size, so the number of periods has to be limited here
+	const ma_uint32 period = wasapi.periodSizeInFramesPlayback;
+	const ma_uint32 maxQueued = std::min((aDevice.playback.internalPeriods - 1) * period, wasapi.actualBufferSizeInFramesPlayback - period);
+	ma_uint32 queued = 0;
+	while (ma_device_get_state(&aDevice) == ma_device_state_started &&
+	       SUCCEEDED(ma_IAudioClient_GetCurrentPadding((ma_IAudioClient *)wasapi.pAudioClientPlayback, &queued)) && queued > maxQueued)
+	{
+		if (WaitForSingleObject((HANDLE)wasapi.hEventPlayback, MA_WASAPI_WAIT_TIMEOUT_MILLISECONDS) != WAIT_OBJECT_0)
+			return; // miniaudio handles it when writing
+	}
+#endif
+}
+
 bool MiniaudioLatency::get(unsigned int *aLatencyFrames, unsigned int *aCallbackFrames) const
 {
 	const Result result = mResult.load(std::memory_order_relaxed);

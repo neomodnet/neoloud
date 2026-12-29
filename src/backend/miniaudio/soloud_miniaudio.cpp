@@ -343,6 +343,7 @@ void soloud_miniaudio_audiomixer(ma_device *pDevice, void *pOutput, const void *
 	auto *data = static_cast<MiniaudioData *>(pDevice->pUserData);
 	auto *soloud = data->soloudInstance;
 
+	miniaudio_wait_for_room(*pDevice);
 	data->latency.update(frameCount);
 
 	// check if device is valid

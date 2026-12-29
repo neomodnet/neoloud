@@ -77,6 +77,10 @@ freely, subject to the following restrictions:
 
 namespace SoLoud
 {
+// Blocks until the device has room for the next period, so that it isn't mixed earlier than necessary. Call this at the start of every data
+// callback. Only does something for shared mode WASAPI.
+void miniaudio_wait_for_room(ma_device &aDevice);
+
 // Time between a mix callback and its first frame becoming audible, and the size of the callbacks, see Soloud::getDeviceLatency. Only measured
 // once after opening or rerouting a device, so that both stay constant until the device changes.
 //
