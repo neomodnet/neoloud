@@ -25,7 +25,8 @@ freely, subject to the following restrictions:
 #include "soloud.h"
 #include "soloud_audiosource.h"
 #include "soloud_internal.h"
-#include "soloud_timestretch.h"
+
+#include <algorithm>
 
 // Getters - return information about SoLoud state
 
@@ -94,83 +95,81 @@ unsigned int Soloud::getMaxActiveVoiceCount() const
 
 unsigned int Soloud::getActiveVoiceCount()
 {
-	lockAudioMutex_internal();
-	if (mActiveVoiceDirty)
-		calcActiveVoices_internal();
-	unsigned int c = mActiveVoiceCount;
-	unlockAudioMutex_internal();
-	return c;
+	// what calcActiveVoices_internal would pick
+	unsigned int c = 0;
+	for (unsigned int i = 0; i < mHighestVoice; i++)
+	{
+		if (!mVoiceState[i].mHandle)
+			continue;
+		unsigned int flags = mVoiceState[i].mFlags;
+		if (!(flags & (AudioSourceInstance::INAUDIBLE | AudioSourceInstance::PAUSED)) || (flags & AudioSourceInstance::INAUDIBLE_TICK))
+			c++;
+	}
+	return std::min<unsigned int>(c, mMaxActiveVoices);
 }
 
 unsigned int Soloud::getVoiceCount()
 {
-	lockAudioMutex_internal();
 	int i;
 	int c = 0;
 	for (i = 0; i < (signed)mHighestVoice; i++)
 	{
-		if (mVoice[i])
+		if (mVoiceState[i].mHandle)
 		{
 			c++;
 		}
 	}
-	unlockAudioMutex_internal();
 	return c;
+}
+
+template <typename T>
+T Soloud::readVoiceState_internal(handle aVoiceHandle, std::atomic<T> VoiceState::*aMember, T aDefault)
+{
+	// If this is a voice group handle, pick the first handle from the group
+	if ((aVoiceHandle & 0xfffff000) == 0xfffff000)
+	{
+		lockAudioMutex_internal();
+		const handle *h = voiceGroupHandleToArray_internal(aVoiceHandle);
+		aVoiceHandle = h ? *h : 0;
+		unlockAudioMutex_internal();
+	}
+
+	unsigned int ch = (aVoiceHandle & 0xfff) - 1;
+	if (ch >= VOICE_COUNT)
+		return aDefault;
+
+	const VoiceState &state = mVoiceState[ch];
+	if (state.mHandle.load(std::memory_order_acquire) != aVoiceHandle)
+		return aDefault;
+	T v = (state.*aMember).load(std::memory_order_acquire);
+	// the slot may have gone to another voice in between
+	return state.mHandle.load(std::memory_order_acquire) == aVoiceHandle ? v : aDefault;
 }
 
 bool Soloud::isValidVoiceHandle(handle aVoiceHandle)
 {
-	bool ret = false;
 	// voice groups are not valid voice handles
 	if ((aVoiceHandle & 0xfffff000) == 0xfffff000)
-		return ret;
+		return false;
 
-	lockAudioMutex_internal();
-	ret = getVoiceFromHandle_internal(aVoiceHandle) != -1;
-	unlockAudioMutex_internal();
-	return ret;
+	unsigned int ch = (aVoiceHandle & 0xfff) - 1;
+	return ch < VOICE_COUNT && mVoiceState[ch].mHandle.load(std::memory_order_acquire) == aVoiceHandle;
 }
 
 time Soloud::getLoopPoint(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	time v = mVoice[ch]->mLoopPoint;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mLoopPoint, 0.0);
 }
 
 bool Soloud::getLooping(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	bool v = (mVoice[ch]->mFlags & AudioSourceInstance::LOOPING) != 0;
-	unlockAudioMutex_internal();
-	return v;
+	return (readVoiceState_internal(aVoiceHandle, &VoiceState::mFlags, 0u) & AudioSourceInstance::LOOPING) != 0;
 }
 
 bool Soloud::getAutoStop(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	bool v = (mVoice[ch]->mFlags & AudioSourceInstance::DISABLE_AUTOSTOP) != 0;
-	unlockAudioMutex_internal();
-	return !v;
+	const unsigned int disabled = AudioSourceInstance::DISABLE_AUTOSTOP;
+	return (readVoiceState_internal(aVoiceHandle, &VoiceState::mFlags, disabled) & disabled) == 0;
 }
 
 float Soloud::getInfo(handle aVoiceHandle, unsigned int mInfoKey)
@@ -189,146 +188,57 @@ float Soloud::getInfo(handle aVoiceHandle, unsigned int mInfoKey)
 
 float Soloud::getVolume(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	float v = mVoice[ch]->mSetVolume;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mSetVolume, 0.0f);
 }
 
 float Soloud::getOverallVolume(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	float v = mVoice[ch]->mOverallVolume;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mOverallVolume, 0.0f);
 }
 
 float Soloud::getPan(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	float v = mVoice[ch]->mPan;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mPan, 0.0f);
 }
 
 time Soloud::getStreamTime(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	double v = mVoice[ch]->mStreamTime;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mStreamTime, 0.0);
 }
 
 time Soloud::getStreamPosition(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	double v = mVoice[ch]->mStreamPosition;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mStreamPosition, 0.0);
 }
 
 float Soloud::getRelativePlaySpeed(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 1;
-	}
-	float v = mVoice[ch]->mSetRelativePlaySpeed;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mSetRelativePlaySpeed, 1.0f);
 }
 
 float Soloud::getTempo(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	float v = (ch != -1 && mVoice[ch]->mStretcher) ? (float)mVoice[ch]->mStretcher->getTempo() : 1.0f;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mTempo, 1.0f);
 }
 
 float Soloud::getPitchShift(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	float v = (ch != -1 && mVoice[ch]->mStretcher) ? mVoice[ch]->mStretcher->getPitch() : 1.0f;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mPitchShift, 1.0f);
 }
 
 float Soloud::getSamplerate(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	float v = mVoice[ch]->mBaseSamplerate;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mBaseSamplerate, 0.0f);
 }
 
 bool Soloud::getPause(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	int v = !!(mVoice[ch]->mFlags & AudioSourceInstance::PAUSED);
-	unlockAudioMutex_internal();
-	return v != 0;
+	return (readVoiceState_internal(aVoiceHandle, &VoiceState::mFlags, 0u) & AudioSourceInstance::PAUSED) != 0;
 }
 
 bool Soloud::getProtectVoice(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	int v = !!(mVoice[ch]->mFlags & AudioSourceInstance::PROTECTED);
-	unlockAudioMutex_internal();
-	return v != 0;
+	return (readVoiceState_internal(aVoiceHandle, &VoiceState::mFlags, 0u) & AudioSourceInstance::PROTECTED) != 0;
 }
 
 int Soloud::findFreeVoice_internal()
@@ -364,16 +274,7 @@ int Soloud::findFreeVoice_internal()
 
 unsigned int Soloud::getLoopCount(handle aVoiceHandle)
 {
-	lockAudioMutex_internal();
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		unlockAudioMutex_internal();
-		return 0;
-	}
-	int v = mVoice[ch]->mLoopCount;
-	unlockAudioMutex_internal();
-	return v;
+	return readVoiceState_internal(aVoiceHandle, &VoiceState::mLoopCount, 0u);
 }
 
 // Returns current backend ID

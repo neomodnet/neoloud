@@ -103,6 +103,7 @@ handle Soloud::play(AudioSource &aSound, float aVolume, float aPan, bool aPaused
 
 	mActiveVoiceDirty = true;
 
+	publishVoice_internal(ch);
 	handle handle = getHandleFromVoice_internal(ch);
 	unlockAudioMutex_internal();
 
@@ -203,17 +204,14 @@ int Soloud::countAudioSource(AudioSource &aSound)
 	int count = 0;
 	if (aSound.mAudioSourceID)
 	{
-		lockAudioMutex_internal();
-
 		int i;
 		for (i = 0; i < (signed)mHighestVoice; i++)
 		{
-			if (mVoice[i] && mVoice[i]->mAudioSourceID == aSound.mAudioSourceID)
+			if (mVoiceState[i].mHandle && mVoiceState[i].mAudioSourceID == aSound.mAudioSourceID)
 			{
 				count++;
 			}
 		}
-		unlockAudioMutex_internal();
 	}
 	return count;
 }

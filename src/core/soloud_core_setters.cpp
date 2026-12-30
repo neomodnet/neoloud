@@ -123,6 +123,7 @@ void Soloud::setPauseAll(bool aPause)
 	for (ch = 0; ch < (signed)mHighestVoice; ch++)
 	{
 		setVoicePause_internal(ch, aPause);
+		publishVoice_internal(ch);
 	}
 	unlockAudioMutex_internal();
 }

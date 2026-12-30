@@ -56,56 +56,60 @@ void Soloud::scheduleStop(handle aVoiceHandle, time aTime)
 
 void Soloud::fadeVolume(handle aVoiceHandle, float aTo, time aTime)
 {
-	float from = getVolume(aVoiceHandle);
-	if (aTime <= 0 || aTo == from)
+	if (aTime <= 0)
 	{
 		setVolume(aVoiceHandle, aTo);
 		return;
 	}
 
 	FOR_ALL_VOICES_PRE
+	// not from the getter, which lags behind a mix in progress
+	float from = mVoice[ch]->mSetVolume;
 	mVoice[ch]->mVolumeFader.set(from, aTo, aTime, mVoice[ch]->mStreamTime);
 	FOR_ALL_VOICES_POST
 }
 
 void Soloud::fadePan(handle aVoiceHandle, float aTo, time aTime)
 {
-	float from = getPan(aVoiceHandle);
-	if (aTime <= 0 || aTo == from)
+	if (aTime <= 0)
 	{
 		setPan(aVoiceHandle, aTo);
 		return;
 	}
 
 	FOR_ALL_VOICES_PRE
+	float from = mVoice[ch]->mPan;
 	mVoice[ch]->mPanFader.set(from, aTo, aTime, mVoice[ch]->mStreamTime);
 	FOR_ALL_VOICES_POST
 }
 
 void Soloud::fadeRelativePlaySpeed(handle aVoiceHandle, float aTo, time aTime)
 {
-	float from = getRelativePlaySpeed(aVoiceHandle);
-	if (aTime <= 0 || aTo == from)
+	if (aTime <= 0)
 	{
 		setRelativePlaySpeed(aVoiceHandle, aTo);
 		return;
 	}
+
 	FOR_ALL_VOICES_PRE
+	float from = mVoice[ch]->mSetRelativePlaySpeed;
 	mVoice[ch]->mRelativePlaySpeedFader.set(from, aTo, aTime, mVoice[ch]->mStreamTime);
 	FOR_ALL_VOICES_POST
 }
 
 void Soloud::fadeTempo(handle aVoiceHandle, float aTo, time aTime)
 {
-	float from = getTempo(aVoiceHandle);
-	if (aTime <= 0 || aTo == from || aTo <= 0)
+	if (aTime <= 0 || aTo <= 0)
 	{
 		setTempo(aVoiceHandle, aTo);
 		return;
 	}
+
 	FOR_ALL_VOICES_PRE
+	float from = mVoice[ch]->mStretcher ? (float)mVoice[ch]->mStretcher->getTempo() : 1.0f;
 	// engaged here rather than by the audio thread's first step of the fade
-	engageVoiceTimeStretch_internal(mVoice[ch]);
+	if (aTo != from)
+		engageVoiceTimeStretch_internal(mVoice[ch]);
 	mVoice[ch]->mTempoFader.set(from, aTo, aTime, mVoice[ch]->mStreamTime);
 	FOR_ALL_VOICES_POST
 }

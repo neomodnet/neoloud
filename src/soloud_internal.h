@@ -69,6 +69,7 @@ result asio_enumerate_devices(SoLoud::Soloud *aSoloud);
 		{
 
 #define FOR_ALL_VOICES_POST \
+	publishVoice_internal(ch); \
 	} \
 	h_++; \
 	} \
@@ -105,6 +106,7 @@ result asio_enumerate_devices(SoLoud::Soloud *aSoloud);
 		{
 
 #define FOR_ALL_VOICES_POST_EXT \
+	mSoloud->publishVoice_internal(ch); \
 	} \
 	h_++; \
 	} \

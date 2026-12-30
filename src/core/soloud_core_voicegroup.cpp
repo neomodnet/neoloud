@@ -220,10 +220,8 @@ void Soloud::trimVoiceGroup_internal(handle aVoiceGroupHandle)
 			return;
 		}
 
-		unlockAudioMutex_internal();
-		while (!isValidVoiceHandle(mVoiceGroup[c][i])) // function locks mutex, so we need to unlock it before the call
+		while (!isValidVoiceHandle(mVoiceGroup[c][i]))
 		{
-			lockAudioMutex_internal();
 			// current index is an invalid handle, move all following handles backwards
 			unsigned int j;
 			for (j = i; j < mVoiceGroup[c][0] - 1; j++)
@@ -241,9 +239,7 @@ void Soloud::trimVoiceGroup_internal(handle aVoiceGroupHandle)
 				unlockAudioMutex_internal();
 				return;
 			}
-			unlockAudioMutex_internal();
 		}
-		lockAudioMutex_internal();
 	}
 	unlockAudioMutex_internal();
 }

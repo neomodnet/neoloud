@@ -1294,6 +1294,12 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 		}
 	}
 
+	for (i = 0; i < (signed)mHighestVoice; i++)
+	{
+		if (mVoice[i])
+			publishVoice_internal(i);
+	}
+
 	unlockAudioMutex_internal();
 }
 

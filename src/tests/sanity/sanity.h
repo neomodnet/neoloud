@@ -214,6 +214,7 @@ long getmsec();
 // test functions
 void testMisc();
 void testGetters();
+void testQueries();
 void testVis();
 void testPlay();
 void test3d();

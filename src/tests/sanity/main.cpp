@@ -231,6 +231,7 @@ struct TestEntry
 static const TestEntry gTestTable[] = {
     {.name = "misc",           .func = testMisc,                    .isBench = false, .usesLastKnown = false},
     {.name = "getters",        .func = testGetters,                 .isBench = false, .usesLastKnown = false},
+    {.name = "queries",        .func = testQueries,                 .isBench = false, .usesLastKnown = false},
     {.name = "vis",            .func = testVis,                     .isBench = false, .usesLastKnown = false},
     {.name = "timing",         .func = testRelativePlaySpeedTiming, .isBench = false, .usesLastKnown = false},
     {.name = "play",           .func = testPlay,                    .isBench = false, .usesLastKnown = true },

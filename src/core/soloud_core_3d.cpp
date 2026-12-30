@@ -351,6 +351,7 @@ void Soloud::update3dAudio()
 			{
 				vi->mFlags &= ~AudioSourceInstance::INAUDIBLE;
 			}
+			publishVoice_internal(voices[i]);
 		}
 	}
 
@@ -421,6 +422,7 @@ handle Soloud::play3d(AudioSource &aSound, float aPosX, float aPosY, float aPosZ
 	{
 		mVoice[v]->mFlags &= ~AudioSourceInstance::INAUDIBLE;
 	}
+	publishVoice_internal(v);
 	mActiveVoiceDirty = true;
 
 	unlockAudioMutex_internal();
@@ -498,6 +500,7 @@ handle Soloud::play3dClocked(time aSoundTime, AudioSource &aSound, float aPosX, 
 	{
 		mVoice[v]->mFlags &= ~AudioSourceInstance::INAUDIBLE;
 	}
+	publishVoice_internal(v);
 	mActiveVoiceDirty = true;
 	unlockAudioMutex_internal();
 

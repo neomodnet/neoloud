@@ -142,15 +142,7 @@ result Queue::play(AudioSource &aSound)
 
 unsigned int Queue::getQueueCount()
 {
-	if (!mSoloud)
-	{
-		return 0;
-	}
-	unsigned int count;
-	mSoloud->lockAudioMutex_internal();
-	count = mCount;
-	mSoloud->unlockAudioMutex_internal();
-	return count;
+	return mCount;
 }
 
 bool Queue::isCurrentlyPlaying(AudioSource &aSound)

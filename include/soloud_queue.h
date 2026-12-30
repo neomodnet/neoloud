@@ -25,6 +25,8 @@ freely, subject to the following restrictions:
 #ifndef SOLOUD_QUEUE_H
 #define SOLOUD_QUEUE_H
 
+#include <atomic>
+
 #include "soloud_audiosource.h"
 
 #define SOLOUD_QUEUE_MAX 32
@@ -61,7 +63,8 @@ public:
 	result setParams(float aSamplerate, unsigned int aChannels = 2);
 
 public:
-	unsigned int mReadIndex, mWriteIndex, mCount;
+	unsigned int mReadIndex, mWriteIndex;
+	std::atomic<unsigned int> mCount;
 	std::array<AudioSourceInstance *, SOLOUD_QUEUE_MAX> mSource;
 	QueueInstance *mInstance;
 	handle mQueueHandle;

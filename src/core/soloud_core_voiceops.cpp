@@ -33,6 +33,33 @@ freely, subject to the following restrictions:
 
 namespace SoLoud
 {
+void Soloud::publishVoice_internal(unsigned int aVoice)
+{
+	SOLOUD_ASSERT(aVoice < VOICE_COUNT);
+	SOLOUD_ASSERT(mInsideAudioThreadMutex);
+	VoiceState &state = mVoiceState[aVoice];
+	const AudioSourceInstance *voice = mVoice[aVoice];
+	if (voice)
+	{
+		state.mFlags.store(voice->mFlags, std::memory_order_release);
+		state.mLoopCount.store(voice->mLoopCount, std::memory_order_release);
+		state.mAudioSourceID.store(voice->mAudioSourceID, std::memory_order_release);
+		state.mBusHandle.store(voice->mBusHandle, std::memory_order_release);
+		state.mPan.store(voice->mPan, std::memory_order_release);
+		state.mSetVolume.store(voice->mSetVolume, std::memory_order_release);
+		state.mOverallVolume.store(voice->mOverallVolume, std::memory_order_release);
+		state.mBaseSamplerate.store(voice->mBaseSamplerate, std::memory_order_release);
+		state.mSetRelativePlaySpeed.store(voice->mSetRelativePlaySpeed, std::memory_order_release);
+		state.mTempo.store(voice->mStretcher ? (float)voice->mStretcher->getTempo() : 1.0f, std::memory_order_release);
+		state.mPitchShift.store(voice->mStretcher ? voice->mStretcher->getPitch() : 1.0f, std::memory_order_release);
+		state.mStreamTime.store(voice->mStreamTime, std::memory_order_release);
+		state.mStreamPosition.store(voice->mStreamPosition, std::memory_order_release);
+		state.mLoopPoint.store(voice->mLoopPoint, std::memory_order_release);
+	}
+	// last, so whoever sees the handle also sees its state
+	state.mHandle.store(getHandleFromVoice_internal(aVoice), std::memory_order_release);
+}
+
 result Soloud::setVoiceRelativePlaySpeed_internal(unsigned int aVoice, float aSpeed)
 {
 	SOLOUD_ASSERT(aVoice < VOICE_COUNT);
@@ -217,6 +244,8 @@ void Soloud::stopVoice_internal(unsigned int aVoice)
 		{
 			delete v;
 		}
+		// only now, so a handle that reads as invalid means the instance is gone
+		publishVoice_internal(aVoice);
 	}
 }
 

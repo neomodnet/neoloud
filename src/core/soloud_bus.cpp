@@ -343,15 +343,11 @@ unsigned int Bus::getActiveVoiceCount()
 	int i;
 	unsigned int count = 0;
 	findBusHandle();
-	mSoloud->lockAudioMutex_internal();
-	for (const AudioSourceInstance *instance : mSoloud->mVoice)
+	for (i = 0; i < (signed)mSoloud->mHighestVoice; i++)
 	{
-		if (!instance)
-			continue;
-		if (instance->mBusHandle == mChannelHandle)
+		if (mSoloud->mVoiceState[i].mHandle && mSoloud->mVoiceState[i].mBusHandle == mChannelHandle)
 			count++;
 	}
-	mSoloud->unlockAudioMutex_internal();
 	return count;
 }
 

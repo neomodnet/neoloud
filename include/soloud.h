@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 #define SOLOUD_H
 
 #include <array>
+#include <atomic>
 #include <cmath>    // sin
 #include <stdlib.h> // rand
 #include <memory>   // unique_ptr
@@ -72,6 +73,26 @@ typedef result (*getDeviceLatencyFunc)(Soloud *aSoloud, unsigned int *pLatencyFr
 typedef result (*getBufferSizeLimitsFunc)(Soloud *aSoloud, unsigned int *pMinSize, unsigned int *pMaxSize, unsigned int *pPreferredSize, int *pGranularity);
 typedef result (*openControlPanelFunc)(Soloud *aSoloud);
 typedef bool (*isDeviceLostFunc)(Soloud *aSoloud);
+
+// What the getters report about the voice in a slot, readable without the audio mutex (the instance itself can be freed by the audio thread)
+struct VoiceState
+{
+	std::atomic<handle> mHandle; // 0 while the slot is free
+	std::atomic<unsigned int> mFlags;
+	std::atomic<unsigned int> mLoopCount;
+	std::atomic<unsigned int> mAudioSourceID;
+	std::atomic<unsigned int> mBusHandle;
+	std::atomic<float> mPan;
+	std::atomic<float> mSetVolume;
+	std::atomic<float> mOverallVolume;
+	std::atomic<float> mBaseSamplerate;
+	std::atomic<float> mSetRelativePlaySpeed;
+	std::atomic<float> mTempo;
+	std::atomic<float> mPitchShift;
+	std::atomic<time> mStreamTime;
+	std::atomic<time> mStreamPosition;
+	std::atomic<time> mLoopPoint;
+};
 
 // Soloud core class.
 class Soloud
@@ -377,6 +398,8 @@ public:
 	// Oscillate a live filter parameter. Use 0 for the global filters.
 	void oscillateFilterParameter(handle aVoiceHandle, unsigned int aFilterId, unsigned int aAttributeId, float aFrom, float aTo, time aTime);
 
+	// The voice getters below don't wait for the audio thread (a mix in progress doesn't show yet), except when asked about a voice group.
+
 	// Get current play time, in seconds.
 	time getStreamTime(handle aVoiceHandle);
 	// Get current sample position, in seconds.
@@ -593,6 +616,11 @@ public:
 	int getVoiceFromHandle_internal(handle aVoiceHandle) const;
 	// Converts voice + playindex into handle
 	handle getHandleFromVoice_internal(unsigned int aVoice) const;
+	// Make a voice's current state visible to the getters. Call before releasing the audio mutex, after changing a voice.
+	void publishVoice_internal(unsigned int aVoice);
+	// Read a member of a voice's published state, or aDefault if the handle is not valid.
+	template <typename T>
+	T readVoiceState_internal(handle aVoiceHandle, std::atomic<T> VoiceState::*aMember, T aDefault);
 	// Stop voice (not handle).
 	void stopVoice_internal(unsigned int aVoice);
 	// Set voice (not handle) pan.
@@ -623,9 +651,9 @@ public:
 	handle *voiceGroupHandleToArray_internal(handle aVoiceGroupHandle) const;
 
 	// Max. number of active voices. Busses and tickable inaudibles also count against this.
-	unsigned int mMaxActiveVoices;
+	std::atomic<unsigned int> mMaxActiveVoices;
 	// Highest voice in use so far
-	unsigned int mHighestVoice;
+	std::atomic<unsigned int> mHighestVoice;
 	// Scratch buffer, used for resampling, and as the discard buffer for seek(). Only touch it while holding the audio mutex.
 	AlignedFloatBuffer mScratch;
 	// Current size of the scratch, in samples.
@@ -634,6 +662,8 @@ public:
 	AlignedFloatBuffer mOutputScratch;
 	// Audio voices.
 	std::array<AudioSourceInstance *, VOICE_COUNT> mVoice;
+	// Published state of the audio voices. Written while holding the audio mutex, read without it.
+	std::array<VoiceState, VOICE_COUNT> mVoiceState;
 	// Resampler for the main bus
 	unsigned int mResampler;
 	// Output sample rate (not float)
