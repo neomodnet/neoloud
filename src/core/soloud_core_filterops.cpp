@@ -63,13 +63,9 @@ float Soloud::getFilterParameter(handle aVoiceHandle, unsigned int aFilterId, un
 		return ret;
 	}
 
-	int ch = getVoiceFromHandle_internal(aVoiceHandle);
-	if (ch == -1)
-	{
-		return ret;
-	}
 	lockAudioMutex_internal();
-	if (mVoice[ch] && mVoice[ch]->mFilter[aFilterId])
+	int ch = getVoiceFromHandle_internal(aVoiceHandle);
+	if (ch != -1 && mVoice[ch]->mFilter[aFilterId])
 	{
 		ret = mVoice[ch]->mFilter[aFilterId]->getFilterParameter(aAttributeId);
 	}
