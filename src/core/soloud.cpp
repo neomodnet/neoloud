@@ -32,6 +32,7 @@ freely, subject to the following restrictions:
 
 #include "audiosource/wav/soloud_ffmpeg.h"
 
+#include <algorithm>
 #include <climits>
 #include <cmath> // sin
 #include <stdio.h>
@@ -1038,22 +1039,14 @@ void Soloud::calcActiveVoices_internal()
 	mActiveVoiceDirty = false;
 
 	// Populate
-	unsigned int i, candidates, mustlive;
-	candidates = 0;
-	mustlive = 0;
-	for (i = 0; i < mHighestVoice; i++)
+	unsigned int candidates = 0;
+	for (unsigned int i = 0; i < mHighestVoice; i++)
 	{
-		if (mVoice[i] &&
-		    (!(mVoice[i]->mFlags & (AudioSourceInstance::INAUDIBLE | AudioSourceInstance::PAUSED)) || (mVoice[i]->mFlags & AudioSourceInstance::INAUDIBLE_TICK)))
+		if (mVoice[i] && !(mVoice[i]->mFlags & AudioSourceInstance::PAUSED) &&
+		    (!(mVoice[i]->mFlags & AudioSourceInstance::INAUDIBLE) || (mVoice[i]->mFlags & AudioSourceInstance::INAUDIBLE_TICK)))
 		{
 			mActiveVoice[candidates] = i;
 			candidates++;
-			if (mVoice[i]->mFlags & AudioSourceInstance::INAUDIBLE_TICK)
-			{
-				mActiveVoice[candidates - 1] = mActiveVoice[mustlive];
-				mActiveVoice[mustlive] = i;
-				mustlive++;
-			}
 		}
 	}
 
@@ -1067,55 +1060,25 @@ void Soloud::calcActiveVoices_internal()
 
 	mActiveVoiceCount = mMaxActiveVoices;
 
-	if (mustlive >= mMaxActiveVoices)
-	{
-		// Oopsie. Well, nothing to sort, since the "must live" voices already
-		// ate all our active voice slots.
-		// This is a potentially an error situation, but we have no way to report
-		// error from here. And asserting could be bad, too.
-		return;
-	}
-
-	// If we get this far, there's nothing to it: we'll have to sort the voices to find the most audible.
-
-	// Iterative partial quicksort:
-	int left = 0, stack[24], pos = 0, right;
-	int len = candidates - mustlive;
-	unsigned int *data = mActiveVoice.data() + mustlive;
-	int k = mActiveVoiceCount;
-	for (;;)
-	{
-		for (; left + 1 < len; len++)
-		{
-			if (pos == 24)
-				len = stack[pos = 0];
-			int pivot = data[left];
-			float pivotvol = mVoice[pivot]->mOverallVolume;
-			stack[pos++] = len;
-			for (right = left - 1;;)
-			{
-				do
-				{
-					right++;
-				} while (mVoice[data[right]]->mOverallVolume > pivotvol);
-				do
-				{
-					len--;
-				} while (pivotvol > mVoice[data[len]]->mOverallVolume);
-				if (right >= len)
-					break;
-				int temp = data[right];
-				data[right] = data[len];
-				data[len] = temp;
-			}
-		}
-		if (pos == 0)
-			break;
-		if (left >= k)
-			break;
-		left = len;
-		len = stack[--pos];
-	}
+	// If we get this far, there's nothing to it: we'll have to find the most important voices. Protected ones come first, then the ones that
+	// have to tick, then the rest, and the louder ones first among each. Equally loud ones are told apart by their index, so that the same ones
+	// are picked every time.
+	const auto priority = [this](unsigned int aVoice) {
+		const unsigned int flags = mVoice[aVoice]->mFlags;
+		return flags & AudioSourceInstance::PROTECTED ? 2 : flags & AudioSourceInstance::INAUDIBLE_TICK ? 1 : 0;
+	};
+	const auto volume = [this](unsigned int aVoice) {
+		// a NaN would break the ordering
+		return mVoice[aVoice]->mOverallVolume > 0 ? mVoice[aVoice]->mOverallVolume : 0.0f;
+	};
+	std::nth_element(mActiveVoice.begin(), mActiveVoice.begin() + mActiveVoiceCount, mActiveVoice.begin() + candidates,
+	                 [&](unsigned int aLeft, unsigned int aRight) {
+		                 if (priority(aLeft) != priority(aRight))
+			                 return priority(aLeft) > priority(aRight);
+		                 if (volume(aLeft) != volume(aRight))
+			                 return volume(aLeft) > volume(aRight);
+		                 return aLeft < aRight;
+	                 });
 	// TODO: should the rest of the voices be flagged INAUDIBLE?
 }
 

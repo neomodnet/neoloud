@@ -104,7 +104,7 @@ unsigned int Soloud::getActiveVoiceCount()
 		if (!mVoiceState[i].mHandle)
 			continue;
 		unsigned int flags = mVoiceState[i].mFlags;
-		if (!(flags & (AudioSourceInstance::INAUDIBLE | AudioSourceInstance::PAUSED)) || (flags & AudioSourceInstance::INAUDIBLE_TICK))
+		if (!(flags & AudioSourceInstance::PAUSED) && (!(flags & AudioSourceInstance::INAUDIBLE) || (flags & AudioSourceInstance::INAUDIBLE_TICK)))
 			c++;
 	}
 	return std::min<unsigned int>(c, mMaxActiveVoices);

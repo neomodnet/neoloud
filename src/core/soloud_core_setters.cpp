@@ -139,6 +139,7 @@ void Soloud::setProtectVoice(handle aVoiceHandle, bool aProtect)
 	{
 		mVoice[ch]->mFlags &= ~AudioSourceInstance::PROTECTED;
 	}
+	mActiveVoiceDirty = true;
 	FOR_ALL_VOICES_POST
 }
 
