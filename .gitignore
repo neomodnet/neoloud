@@ -38,6 +38,7 @@ glue/rpgmaker_soloud.rb
 *.bak
 
 build-*/
+obj/
 
 temp/
 .temp/

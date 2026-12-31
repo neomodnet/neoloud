@@ -12,6 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
 option(SOLOUD_TESTS "Build test executables" OFF)
+option(SOLOUD_EXAMPLES "Build the C++ examples" OFF)
 option(SOLOUD_C_API "Build the C API as a separate shared library (needs BUILD_SHARED_LIBS)" OFF)
 option(SOLOUD_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(SOLOUD_TSAN "Enable ThreadSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -364,6 +365,16 @@ add_custom_target(generate_c_api
     VERBATIM
 )
 
+# c++ examples (see examples/csharp/Examples.csproj for the c# ones)
+if(SOLOUD_EXAMPLES)
+    file(GLOB EXAMPLE_SOURCES "examples/cpp/*.cpp")
+    foreach(EXAMPLE_SOURCE ${EXAMPLE_SOURCES})
+        get_filename_component(EXAMPLE_NAME ${EXAMPLE_SOURCE} NAME_WE)
+        add_executable(example_${EXAMPLE_NAME} ${EXAMPLE_SOURCE})
+        target_link_libraries(example_${EXAMPLE_NAME} PRIVATE soloud)
+    endforeach()
+endif()
+
 # test executables
 if(SOLOUD_TESTS)
     file(GLOB TEST_DIRS "src/tests/*")
@@ -523,6 +534,7 @@ message(STATUS "SoLoud configuration:")
 message(STATUS "  Build type: ${CMAKE_BUILD_TYPE}")
 message(STATUS "  Build shared: ${BUILD_SHARED_LIBS}")
 message(STATUS "  Build tests: ${SOLOUD_TESTS}")
+message(STATUS "  Build examples: ${SOLOUD_EXAMPLES}")
 message(STATUS "  Build C API: ${SOLOUD_C_API}")
 message(STATUS "  AddressSanitizer: ${SOLOUD_ASAN}")
 message(STATUS "  ThreadSanitizer: ${SOLOUD_TSAN}")
