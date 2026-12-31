@@ -146,12 +146,15 @@ public:
 
 	Sfxr();
 	virtual ~Sfxr();
+	// Go back to the default sound
 	void resetParams();
+	// Load a sound saved by sfxr (path in UTF-8).
 	result loadParams(const char *aFilename);
 	// Load from an sfxr file in memory. With aTakeOwnership (and without aCopy), the memory is freed with delete[] afterwards.
 	result loadParamsMem(const unsigned char *aMem, unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true);
 	result loadParamsFile(File *aFile);
 
+	// Generate a random sound of a kind (SFXR_PRESETS). The same seed always gives the same sound.
 	result loadPreset(int aPresetNo, int aRandSeed);
 	virtual AudioSourceInstance *createInstance();
 };

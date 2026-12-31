@@ -63,6 +63,7 @@ public:
 	virtual float getParamMin(unsigned int aParamIndex);
 	virtual FilterInstance *createInstance();
 	FlangerFilter();
+	// aDelay is in seconds, aFreq in Hz. Only affects sounds that start playing afterwards.
 	result setParams(float aDelay, float aFreq);
 };
 } // namespace SoLoud

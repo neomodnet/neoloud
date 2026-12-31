@@ -51,6 +51,7 @@ public:
 	};
 	float mAmount;
 	virtual WaveShaperFilterInstance *createInstance();
+	// aAmount goes from -1 to 1. Only affects sounds that start playing afterwards.
 	result setParams(float aAmount);
 	WaveShaperFilter();
 	virtual ~WaveShaperFilter();

@@ -64,6 +64,8 @@ public:
 	virtual float getParamMin(unsigned int aParamIndex);
 	virtual FilterInstance *createInstance();
 	EchoFilter();
+	// aDelay is in seconds, aDecay the volume of each repeat relative to the one before, and aFilter (0 up to, but not including 1) how
+	// much of the high frequencies each repeat loses. Only affects sounds that start playing afterwards.
 	result setParams(float aDelay, float aDecay = 0.7f, float aFilter = 0.0f);
 };
 } // namespace SoLoud

@@ -74,6 +74,8 @@ public:
 	float *mData{nullptr};
 	unsigned int mSampleCount{0};
 
+	// Decodes everything at load time, which suits short sounds. Use WavStream for music.
+	// preferFFmpeg tries FFmpeg (if it is available) before the other decoders, rather than after them.
 	Wav(bool preferFFmpeg = false);
 	~Wav() override;
 
@@ -82,7 +84,9 @@ public:
 	Wav(Wav &&) = delete;
 	Wav &operator=(Wav &&) = delete;
 
+	// Load a WAV, Ogg Vorbis, FLAC or MP3 file (path in UTF-8), or anything else that FFmpeg can decode, if it is available.
 	result load(const char *aFilename);
+	// Load from a file in memory. With aTakeOwnership (and without aCopy), the memory is freed with delete[] afterwards.
 	result loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true);
 	result loadFile(File *aFile);
 	// Load unsigned 8-bit samples. See loadRawWave for the layout; the samples are always copied.
@@ -95,6 +99,7 @@ public:
 	result loadRawWave(float *aMem, unsigned int aLength, float aSamplerate = 44100.0f, unsigned int aChannels = 1, bool aCopy = false, bool aTakeOwnership = true);
 
 	AudioSourceInstance *createInstance() override;
+	// Get the length, in seconds.
 	time getLength();
 };
 }; // namespace SoLoud

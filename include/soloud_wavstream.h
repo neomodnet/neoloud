@@ -133,6 +133,8 @@ public:
 	File *mStreamFile;
 	unsigned int mSampleCount;
 
+	// Decodes while playing, which suits music and other long sounds.
+	// preferFFmpeg tries FFmpeg (if it is available) before the other decoders, rather than after them.
 	WavStream(bool preferFFmpeg = false);
 	~WavStream() override;
 
@@ -141,12 +143,18 @@ public:
 	WavStream(WavStream &&) = delete;
 	WavStream &operator=(WavStream &&) = delete;
 
+	// Stream from a WAV, Ogg Vorbis, FLAC or MP3 file (path in UTF-8), or anything else that FFmpeg can decode, if it is available. Every voice
+	// opens the file again, so it has to stay where it is.
 	result load(const char *aFilename);
+	// Load from a file in memory. Without aCopy, the memory has to stay valid for as long as the source is in use. With aTakeOwnership, it is freed
+	// with delete[] once it's no longer needed.
 	result loadMem(const unsigned char *aData, unsigned int aDataLen, bool aCopy = false, bool aTakeOwnership = true);
+	// Read a whole file (path in UTF-8) into memory, and stream from there.
 	result loadToMem(const char *aFilename);
 	result loadFile(File *aFile);
 	result loadFileToMem(File *aFile);
 	AudioSourceInstance *createInstance() override;
+	// Get the length, in seconds.
 	time getLength();
 
 public:

@@ -59,6 +59,7 @@ public:
 	virtual float getParamMax(unsigned int aParamIndex);
 	virtual float getParamMin(unsigned int aParamIndex);
 	float mBoost;
+	// aBoost is how much to boost, 0 for not at all. Only affects sounds that start playing afterwards.
 	result setParams(float aBoost);
 	virtual FilterInstance *createInstance();
 	BassboostFilter();

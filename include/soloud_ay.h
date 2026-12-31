@@ -60,8 +60,10 @@ public:
 
 	Ay();
 	~Ay();
+	// Load from a file (path in UTF-8).
 	result load(const char *aFilename);
 	result loadFile(File *aFile);
+	// Load from a file in memory. With aTakeOwnership (and without aCopy), the memory is freed with delete[] afterwards.
 	result loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy, bool aTakeOwnership);
 	virtual AudioSourceInstance *createInstance();
 };

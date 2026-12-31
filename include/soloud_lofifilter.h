@@ -75,6 +75,7 @@ public:
 	virtual float getParamMax(unsigned int aParamIndex);
 	virtual float getParamMin(unsigned int aParamIndex);
 	LofiFilter();
+	// aSampleRate is in Hz, aBitdepth in bits. Only affects sounds that start playing afterwards.
 	result setParams(float aSampleRate, float aBitdepth);
 	virtual ~LofiFilter();
 };

@@ -155,7 +155,9 @@ public:
 	result init(unsigned int aFlags = Soloud::CLIP_ROUNDOFF, unsigned int aBackend = Soloud::AUTO, unsigned int aSamplerate = Soloud::AUTO,
 	            unsigned int aBufferSize = Soloud::AUTO, unsigned int aChannels = 2, const char *aDeviceIdentifier = nullptr);
 
+	// Pause the playback device. To pause sounds, use setPause or setPauseAll.
 	result pause();
+	// Resume the playback device
 	result resume();
 
 	// Deinitialize SoLoud. Must be called before shutting down.
@@ -366,7 +368,8 @@ public:
 	// Get speaker position in 3d space
 	result getSpeakerPosition(unsigned int aChannel, float &aX, float &aY, float &aZ);
 
-	// Start playing a sound. Returns voice handle, which can be ignored or used to alter the playing sound's parameters. Negative volume means to use default.
+	// Start playing a sound. Returns voice handle, which can be ignored or used to alter the playing sound's parameters, or 0 if there is no free
+	// voice. Negative volume means to use default. Destroying the sound stops it, and so does playing it on another Soloud object.
 	handle play(AudioSource &aSound, float aVolume = -1.0f, float aPan = 0.0f, bool aPaused = 0, unsigned int aBus = 0);
 	// Start playing a sound delayed in relation to other sounds called via this function. Negative volume means to use default.
 	handle playClocked(time aSoundTime, AudioSource &aSound, float aVolume = -1.0f, float aPan = 0.0f, unsigned int aBus = 0);
@@ -450,7 +453,7 @@ public:
 	void setLooping(handle aVoiceHandle, bool aLooping);
 	// Set whether sound should auto-stop when it ends
 	void setAutoStop(handle aVoiceHandle, bool aAutoStop);
-	// Set current maximum active voice setting
+	// Set current maximum active voice setting: how many voices are mixed at once. The ones above it are silent, and don't advance either.
 	result setMaxActiveVoiceCount(unsigned int aVoiceCount);
 	// Set behavior for inaudible sounds
 	void setInaudibleBehavior(handle aVoiceHandle, bool aMustTick, bool aKill);
@@ -478,7 +481,8 @@ public:
 	// Set the pitch shift: play with the pitch multiplied by aFactor and the speed kept (2.0 = one octave up, 0.5 = one octave down; 1.0 is the
 	// default), on top of the relative play speed. See setTempo.
 	result setPitchShift(handle aVoiceHandle, float aFactor);
-	// Set the voice protection state
+	// Set the voice protection state. A protected voice isn't stopped to make room for a new one, and is the last to be left out of the mix when
+	// there are more voices than setMaxActiveVoiceCount allows.
 	void setProtectVoice(handle aVoiceHandle, bool aProtect);
 	// Set the sample rate
 	void setSamplerate(handle aVoiceHandle, float aSamplerate);

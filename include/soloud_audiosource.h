@@ -306,13 +306,14 @@ public:
 	// Get base sample rate, which is the rate instances play at by default. Same restriction as for getChannels.
 	float getBaseSamplerate() const;
 
-	// Set filter. Set to NULL to clear the filter.
+	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
+	// cleared before it is destroyed.
 	virtual void setFilter(unsigned int aFilterId, Filter *aFilter);
 	// DTor
 	virtual ~AudioSource();
 	// Create instance from the audio source. Called from within Soloud class.
 	virtual AudioSourceInstance *createInstance() = 0;
-	// Stop all instances of this audio source
+	// Stop all voices which are playing this audio source
 	void stop();
 	// Change which Soloud object this belongs to (can be NULL), stopping what is playing on the one before
 	void setSoloud_internal(Soloud *aSoloud);

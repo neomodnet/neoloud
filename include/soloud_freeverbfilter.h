@@ -78,6 +78,7 @@ public:
 	float mWidth;
 	virtual FreeverbFilterInstance *createInstance();
 	FreeverbFilter();
+	// aMode is 0 for normal operation and 1 to freeze the reverb. The others go from 0 to 1. Only affects sounds that start playing afterwards.
 	result setParams(float aMode, float aRoomSize, float aDamp, float aWidth);
 	virtual ~FreeverbFilter();
 };

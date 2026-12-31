@@ -89,6 +89,7 @@ public:
 
 	virtual BiquadResonantFilterInstance *createInstance();
 	BiquadResonantFilter();
+	// aType is one of FILTERTYPE, aFrequency the cutoff (or center) frequency in Hz. Only affects sounds that start playing afterwards.
 	result setParams(int aType, float aFrequency, float aResonance);
 	virtual ~BiquadResonantFilter();
 };

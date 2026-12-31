@@ -88,10 +88,12 @@ public:
 
 	virtual ~Vic();
 
+	// Set the VIC model (PAL or NTSC)
 	void setModel(int model);
 
 	int getModel() const;
 
+	// Set a sound register (BASS, ALTO, SOPRANO or NOISE)
 	void setRegister(int reg, unsigned char value);
 
 	unsigned char getRegister(int reg);

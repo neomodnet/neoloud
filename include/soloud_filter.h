@@ -61,10 +61,15 @@ public:
 		BOOL_PARAM
 	};
 	Filter();
+	// Get the number of parameters, which can be changed on a playing voice with setFilterParameter and the like
 	virtual int getParamCount();
+	// Get the name of a parameter
 	virtual const char *getParamName(unsigned int aParamIndex);
+	// Get the type of a parameter (PARAMTYPE)
 	virtual unsigned int getParamType(unsigned int aParamIndex);
+	// Get the highest value of a parameter
 	virtual float getParamMax(unsigned int aParamIndex);
+	// Get the lowest value of a parameter
 	virtual float getParamMin(unsigned int aParamIndex);
 
 	virtual FilterInstance *createInstance() = 0;

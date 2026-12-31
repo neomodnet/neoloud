@@ -51,6 +51,7 @@ public:
 	float mLength;
 	virtual FilterInstance *createInstance();
 	DCRemovalFilter();
+	// aLength is the length of the averaging window, in seconds. Only affects sounds that start playing afterwards.
 	result setParams(float aLength = 0.1f);
 };
 } // namespace SoLoud

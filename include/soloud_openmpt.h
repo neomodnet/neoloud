@@ -52,7 +52,9 @@ public:
 	unsigned int mDataLen;
 	Openmpt();
 	virtual ~Openmpt();
+	// Load from a file (path in UTF-8). Needs the openmpt library at runtime.
 	result load(const char *aFilename);
+	// Load from a file in memory. With aTakeOwnership (and without aCopy), the memory is freed with delete[] afterwards.
 	result loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true);
 	result loadFile(File *aFile);
 	virtual AudioSourceInstance *createInstance();

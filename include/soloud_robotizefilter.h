@@ -64,6 +64,7 @@ public:
 	virtual unsigned int getParamType(unsigned int aParamIndex);
 	virtual float getParamMax(unsigned int aParamIndex);
 	virtual float getParamMin(unsigned int aParamIndex);
+	// aFreq is in Hz, aWaveform one of Soloud::WAVEFORM. Only affects sounds that start playing afterwards.
 	void setParams(float aFreq, int aWaveform);
 	virtual FilterInstance *createInstance();
 	RobotizeFilter();

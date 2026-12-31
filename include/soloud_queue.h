@@ -52,7 +52,7 @@ public:
 	Queue();
 	virtual ~Queue();
 	virtual QueueInstance *createInstance();
-	// Play sound through the queue
+	// Play sound through the queue. The queue itself has to be playing already, and the sound has to stay alive until the queue is done with it.
 	result play(AudioSource &aSound);
 	// Number of audio sources queued for replay
 	unsigned int getQueueCount();

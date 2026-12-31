@@ -55,7 +55,9 @@ public:
 	int mFrames;
 	darray mElement;
 	Speech();
+	// Set the (english) text to speak. Stops the voices which are playing this source.
 	result setText(const char *aText);
+	// Set the voice. aBaseWaveform is one of KLATT_WAVEFORM.
 	result setParams(unsigned int aBaseFrequency = 1330, float aBaseSpeed = 10.0f, float aBaseDeclination = 0.5f, int aBaseWaveform = KW_TRIANGLE);
 	virtual ~Speech();
 	virtual AudioSourceInstance *createInstance();

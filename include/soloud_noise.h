@@ -59,7 +59,9 @@ public:
 
 	Noise();
 
+	// Set the volume of each octave, for noise of any color
 	void setOctaveScale(float aOct0, float aOct1, float aOct2, float aOct3, float aOct4, float aOct5, float aOct6, float aOct7, float aOct8, float aOct9);
+	// Set the kind of noise (NOISETYPES)
 	void setType(int aType);
 
 	virtual ~Noise();

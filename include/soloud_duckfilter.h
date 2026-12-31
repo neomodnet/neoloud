@@ -65,6 +65,9 @@ public:
 	virtual float getParamMin(unsigned int aParamIndex);
 	virtual FilterInstance *createInstance();
 	DuckFilter();
+	// Lower the volume while the bus aListenTo is audible. aOnRamp and aOffRamp are how long it takes to get down to aLevel and back up, in
+	// seconds. The bus has to be playing already, and have visualization enabled, which is what its volume is read from. Only affects sounds that
+	// start playing afterwards.
 	result setParams(Soloud *aSoloud, handle aListenTo, float aOnRamp = 0.1f, float aOffRamp = 0.5f, float aLevel = 0.1f);
 };
 } // namespace SoLoud
