@@ -114,11 +114,22 @@ bool BusInstance::hasEnded()
 
 BusInstance::~BusInstance()
 {
+	// already replaced by another instance
+	if (mParent->mInstance != this)
+		return;
+
+	const handle bus = mParent->mChannelHandle;
+	mParent->mInstance = nullptr;
+	mParent->mChannelHandle = 0;
+	// nothing has been played on it yet (and 0 is what the voices that aren't on any bus have)
+	if (bus == 0)
+		return;
+
 	Soloud *s = mParent->mSoloud;
 	int i;
 	for (i = 0; i < (signed)s->mHighestVoice; i++)
 	{
-		if (s->mVoice[i] && s->mVoice[i]->mBusHandle == mParent->mChannelHandle)
+		if (s->mVoice[i] && s->mVoice[i]->mBusHandle == bus)
 		{
 			s->stopVoice_internal(i);
 		}
@@ -138,25 +149,28 @@ Bus::Bus()
 	}
 }
 
+Bus::~Bus()
+{
+	stop();
+}
+
 BusInstance *Bus::createInstance()
 {
-	if (mChannelHandle)
-	{
-		stop();
-		mChannelHandle = 0;
-		mInstance = nullptr;
-	}
+	stop();
 	mInstance = new BusInstance(this);
 	return mInstance;
 }
 
-void Bus::findBusHandle()
+handle Bus::findBusHandle()
 {
-	if (mChannelHandle == 0)
+	if (!mSoloud)
+		return 0;
+
+	mSoloud->lockAudioMutex_internal();
+	if (mInstance && mChannelHandle == 0)
 	{
 		// Find the channel the bus is playing on to calculate handle..
 		int i;
-		mSoloud->lockAudioMutex_internal();
 		for (i = 0; mChannelHandle == 0 && i < (signed)mSoloud->mHighestVoice; i++)
 		{
 			if (mSoloud->mVoice[i] == mInstance)
@@ -164,80 +178,59 @@ void Bus::findBusHandle()
 				mChannelHandle = mSoloud->getHandleFromVoice_internal(i);
 			}
 		}
-		mSoloud->unlockAudioMutex_internal();
 	}
+	const handle bus = mChannelHandle;
+	mSoloud->unlockAudioMutex_internal();
+	return bus;
 }
 
 handle Bus::play(AudioSource &aSound, float aVolume, float aPan, bool aPaused)
 {
-	if (!mInstance || !mSoloud)
+	const handle bus = findBusHandle();
+	if (bus == 0)
 	{
 		return 0;
 	}
-
-	findBusHandle();
-
-	if (mChannelHandle == 0)
-	{
-		return 0;
-	}
-	return mSoloud->play(aSound, aVolume, aPan, aPaused, mChannelHandle);
+	return mSoloud->play(aSound, aVolume, aPan, aPaused, bus);
 }
 
 handle Bus::playClocked(time aSoundTime, AudioSource &aSound, float aVolume, float aPan)
 {
-	if (!mInstance || !mSoloud)
+	const handle bus = findBusHandle();
+	if (bus == 0)
 	{
 		return 0;
 	}
-
-	findBusHandle();
-
-	if (mChannelHandle == 0)
-	{
-		return 0;
-	}
-
-	return mSoloud->playClocked(aSoundTime, aSound, aVolume, aPan, mChannelHandle);
+	return mSoloud->playClocked(aSoundTime, aSound, aVolume, aPan, bus);
 }
 
 handle Bus::play3d(AudioSource &aSound, float aPosX, float aPosY, float aPosZ, float aVelX, float aVelY, float aVelZ, float aVolume, bool aPaused)
 {
-	if (!mInstance || !mSoloud)
+	const handle bus = findBusHandle();
+	if (bus == 0)
 	{
 		return 0;
 	}
-
-	findBusHandle();
-
-	if (mChannelHandle == 0)
-	{
-		return 0;
-	}
-	return mSoloud->play3d(aSound, aPosX, aPosY, aPosZ, aVelX, aVelY, aVelZ, aVolume, aPaused, mChannelHandle);
+	return mSoloud->play3d(aSound, aPosX, aPosY, aPosZ, aVelX, aVelY, aVelZ, aVolume, aPaused, bus);
 }
 
 handle Bus::play3dClocked(time aSoundTime, AudioSource &aSound, float aPosX, float aPosY, float aPosZ, float aVelX, float aVelY, float aVelZ, float aVolume)
 {
-	if (!mInstance || !mSoloud)
+	const handle bus = findBusHandle();
+	if (bus == 0)
 	{
 		return 0;
 	}
-
-	findBusHandle();
-
-	if (mChannelHandle == 0)
-	{
-		return 0;
-	}
-	return mSoloud->play3dClocked(aSoundTime, aSound, aPosX, aPosY, aPosZ, aVelX, aVelY, aVelZ, aVolume, mChannelHandle);
+	return mSoloud->play3dClocked(aSoundTime, aSound, aPosX, aPosY, aPosZ, aVelX, aVelY, aVelZ, aVolume, bus);
 }
 
 void Bus::annexSound(handle aVoiceHandle)
 {
-	findBusHandle();
+	const handle bus = findBusHandle();
+	if (bus == 0)
+		return;
 	FOR_ALL_VOICES_PRE_EXT
-	mSoloud->mVoice[ch]->mBusHandle = mChannelHandle;
+	mSoloud->mVoice[ch]->mBusHandle = bus;
 	FOR_ALL_VOICES_POST_EXT
 }
 
@@ -248,15 +241,18 @@ void Bus::setFilter(unsigned int aFilterId, Filter *aFilter)
 
 	mFilter[aFilterId] = aFilter;
 
-	if (mInstance)
+	if (mSoloud)
 	{
 		mSoloud->lockAudioMutex_internal();
-		delete mInstance->mFilter[aFilterId];
-		mInstance->mFilter[aFilterId] = nullptr;
-
-		if (aFilter)
+		if (mInstance)
 		{
-			mInstance->mFilter[aFilterId] = mFilter[aFilterId]->createInstance();
+			delete mInstance->mFilter[aFilterId];
+			mInstance->mFilter[aFilterId] = nullptr;
+
+			if (aFilter)
+			{
+				mInstance->mFilter[aFilterId] = mFilter[aFilterId]->createInstance();
+			}
 		}
 		mSoloud->unlockAudioMutex_internal();
 	}
@@ -284,14 +280,14 @@ void Bus::setVisualizationEnable(bool aEnable)
 
 float *Bus::calcFFT()
 {
-	if (mInstance && mSoloud)
+	if (mSoloud)
 	{
 		mSoloud->lockAudioMutex_internal();
 		float temp[1024];
 		int i;
 		for (i = 0; i < 256; i++)
 		{
-			temp[i * 2] = mInstance->mVisualizationWaveData[i];
+			temp[i * 2] = mInstance ? mInstance->mVisualizationWaveData[i] : 0;
 			temp[i * 2 + 1] = 0;
 			temp[i + 512] = 0;
 			temp[i + 768] = 0;
@@ -313,12 +309,12 @@ float *Bus::calcFFT()
 
 float *Bus::getWave()
 {
-	if (mInstance && mSoloud)
+	if (mSoloud)
 	{
 		int i;
 		mSoloud->lockAudioMutex_internal();
 		for (i = 0; i < 256; i++)
-			mWaveData[i] = mInstance->mVisualizationWaveData[i];
+			mWaveData[i] = mInstance ? mInstance->mVisualizationWaveData[i] : 0;
 		mSoloud->unlockAudioMutex_internal();
 	}
 	return mWaveData.data();
@@ -329,10 +325,11 @@ float Bus::getApproximateVolume(unsigned int aChannel)
 	if (aChannel >= mChannels)
 		return 0;
 	float vol = 0;
-	if (mInstance && mSoloud)
+	if (mSoloud)
 	{
 		mSoloud->lockAudioMutex_internal();
-		vol = mInstance->mVisualizationChannelVolume[aChannel];
+		if (mInstance)
+			vol = mInstance->mVisualizationChannelVolume[aChannel];
 		mSoloud->unlockAudioMutex_internal();
 	}
 	return vol;
@@ -342,10 +339,12 @@ unsigned int Bus::getActiveVoiceCount()
 {
 	int i;
 	unsigned int count = 0;
-	findBusHandle();
+	const handle bus = findBusHandle();
+	if (bus == 0)
+		return 0;
 	for (i = 0; i < (signed)mSoloud->mHighestVoice; i++)
 	{
-		if (mSoloud->mVoiceState[i].mHandle && mSoloud->mVoiceState[i].mBusHandle == mChannelHandle)
+		if (mSoloud->mVoiceState[i].mHandle && mSoloud->mVoiceState[i].mBusHandle == bus)
 			count++;
 	}
 	return count;

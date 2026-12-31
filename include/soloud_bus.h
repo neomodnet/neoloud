@@ -53,6 +53,7 @@ class Bus : public AudioSource
 {
 public:
 	Bus();
+	virtual ~Bus();
 	virtual BusInstance *createInstance();
 	// Set filter. Set to NULL to clear the filter.
 	virtual void setFilter(unsigned int aFilterId, Filter *aFilter);
@@ -98,8 +99,8 @@ public:
 	std::array<float, 256> mFFTData;
 	// Snapshot of wave data for visualization
 	std::array<float, 256> mWaveData;
-	// Internal: find the bus' channel
-	void findBusHandle();
+	// Internal: find the handle of the voice the bus is playing on, 0 if there is none
+	handle findBusHandle();
 };
 }; // namespace SoLoud
 
