@@ -100,7 +100,7 @@ static const unsigned int BACKEND = SoLoud::Soloud::NULLDRIVER;
 		if (zero) \
 		{ \
 			gErrorCount++; \
-			SoLoud::logStdout(__FILE__ ":" STRINGIZE_MACRO(__LINE__) ":%s: buffer not nonzero\n", PFUNC, STRINGIZE_MACRO(__LINE__), PFUNC); \
+			SoLoud::logStdout(__FILE__ ":" STRINGIZE_MACRO(__LINE__) ":%s: buffer not nonzero\n", PFUNC); \
 		} \
 	}
 #define CHECK_BUF_ZERO(x, n) \
@@ -128,7 +128,7 @@ static const unsigned int BACKEND = SoLoud::Soloud::NULLDRIVER;
 		if (same) \
 		{ \
 			gErrorCount++; \
-			SoLoud::logStdout(__FILE__ ":" STRINGIZE_MACRO(__LINE__) ":%s: buffers are equal\n", PFUNC, STRINGIZE_MACRO(__LINE__), PFUNC); \
+			SoLoud::logStdout(__FILE__ ":" STRINGIZE_MACRO(__LINE__) ":%s: buffers are equal\n", PFUNC); \
 		} \
 	}
 #define CHECK_BUF_SAME(x, y, n) \

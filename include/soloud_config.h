@@ -84,6 +84,13 @@ extern "C" __declspec(dllimport) void __stdcall OutputDebugStringA(const char *s
 /////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////
 
+// Lets the compiler check printf-style arguments against the format string (parameter indices are 1-based)
+#if defined(__GNUC__) || defined(__clang__)
+#define SOLOUD_PRINTF_FORMAT(aFormatIndex, aFirstArgIndex) __attribute__((format(printf, aFormatIndex, aFirstArgIndex)))
+#else
+#define SOLOUD_PRINTF_FORMAT(aFormatIndex, aFirstArgIndex)
+#endif
+
 // Typedefs have to be made before the includes, as the
 // includes depend on them.
 namespace SoLoud
@@ -109,8 +116,8 @@ void setStderrLogFunction(logFunctionType aCustomStderr, void *aUserdata);
 
 // Internal logging functions, declared here for convenience.
 // (TODO: clean up includes to properly separate public/private)
-void logStdout(const char *fmt, ...);
-void logStderr(const char *fmt, ...);
+void logStdout(const char *fmt, ...) SOLOUD_PRINTF_FORMAT(1, 2);
+void logStderr(const char *fmt, ...) SOLOUD_PRINTF_FORMAT(1, 2);
 
 }; // namespace SoLoud
 
