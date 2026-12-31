@@ -106,6 +106,7 @@ result Openmpt::load(const char *aFilename)
 
 result Openmpt::loadFile(File *aFile)
 {
+	stop();
 	delete[] mData;
 
 	mDataLen = aFile->length();

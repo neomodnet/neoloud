@@ -168,6 +168,7 @@ result TedSid::loadFile(File *aFile)
 {
 	if (aFile == nullptr)
 		return INVALID_PARAMETER;
+	stop();
 	delete[] mOps;
 	mOps = nullptr;
 	// Expect a file wih header and at least one reg write

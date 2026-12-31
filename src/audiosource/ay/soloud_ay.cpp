@@ -138,6 +138,7 @@ result Ay::loadFile(File *aFile)
 		return FILE_LOAD_FAILED;
 	if (aFile->read32() != MAKEDWORD('T', 'U', 'N', 'E'))
 		return FILE_LOAD_FAILED;
+	stop();
 	int dataofs = aFile->read16();
 	int chiptype = aFile->read8();
 	// check if this file is for AY / YM, turbosound or turbosound next
@@ -153,6 +154,7 @@ result Ay::loadFile(File *aFile)
 	mYm = false;
 	if (flags & 64)
 		mYm = true;
+	delete[] mOps;
 	mOps = new unsigned short[mLength];
 	aFile->seek(dataofs);
 	if (flags & 1)

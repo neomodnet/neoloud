@@ -711,6 +711,7 @@ result WavStream::loadffmpeg(File *fp)
 
 result WavStream::load(const char *aFilename)
 {
+	stop();
 	mFilename.reset();
 	mMemFile.reset();
 	mMp3SeekPoints.reset();
@@ -741,6 +742,7 @@ result WavStream::load(const char *aFilename)
 
 result WavStream::loadMem(const unsigned char *aData, unsigned int aDataLen, bool aCopy, bool aTakeOwnership)
 {
+	stop();
 	mFilename.reset();
 	mMemFile.reset();
 	mMp3SeekPoints.reset();
@@ -785,6 +787,7 @@ result WavStream::loadToMem(const char *aFilename)
 
 result WavStream::loadFile(File *aFile)
 {
+	stop();
 	mFilename.reset();
 	mMemFile.reset();
 	mMp3SeekPoints.reset();
@@ -806,6 +809,7 @@ result WavStream::loadFile(File *aFile)
 
 result WavStream::loadFileToMem(File *aFile)
 {
+	stop();
 	mFilename.reset();
 	mMemFile.reset();
 	mMp3SeekPoints.reset();
