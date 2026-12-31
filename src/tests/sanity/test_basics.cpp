@@ -138,6 +138,15 @@ void testGetters()
 	soloud.set3dSoundSpeed(123);
 	CHECK(soloud.get3dSoundSpeed() == 123);
 
+	SoLoud::Wav wav;
+	generateTestWave(wav);
+	CHECK(wav.getChannels() == 1);
+	CHECK(wav.getBaseSamplerate() == 8000.0f);
+	res = wav.loadRawWave(scratch, 2048, 22050.0f, 2, true, false);
+	CHECK_RES(res);
+	CHECK(wav.getChannels() == 2);
+	CHECK(wav.getBaseSamplerate() == 22050.0f);
+
 	soloud.deinit();
 }
 

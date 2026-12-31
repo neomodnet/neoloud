@@ -290,6 +290,11 @@ public:
 	// Get current loop point value
 	time getLoopPoint();
 
+	// Get number of channels. For sources that load a file, only meaningful once one has been loaded.
+	unsigned int getChannels() const;
+	// Get base sample rate, which is the rate instances play at by default. Same restriction as for getChannels.
+	float getBaseSamplerate() const;
+
 	// Set filter. Set to NULL to clear the filter.
 	virtual void setFilter(unsigned int aFilterId, Filter *aFilter);
 	// DTor

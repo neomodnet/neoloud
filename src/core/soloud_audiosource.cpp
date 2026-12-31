@@ -218,6 +218,16 @@ time AudioSource::getLoopPoint()
 	return mLoopPoint;
 }
 
+unsigned int AudioSource::getChannels() const
+{
+	return mChannels;
+}
+
+float AudioSource::getBaseSamplerate() const
+{
+	return mBaseSamplerate;
+}
+
 void AudioSource::setLooping(bool aLoop)
 {
 	if (aLoop)
