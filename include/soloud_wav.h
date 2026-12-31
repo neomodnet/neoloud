@@ -85,8 +85,13 @@ public:
 	result load(const char *aFilename);
 	result loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true);
 	result loadFile(File *aFile);
-	result loadRawWave8(unsigned char *aMem, unsigned int aLength, float aSamplerate = 44100.0f, unsigned int aChannels = 1);
-	result loadRawWave16(short *aMem, unsigned int aLength, float aSamplerate = 44100.0f, unsigned int aChannels = 1);
+	// Load unsigned 8-bit samples. See loadRawWave for the layout; the samples are always copied.
+	result loadRawWave8(const unsigned char *aMem, unsigned int aLength, float aSamplerate = 44100.0f, unsigned int aChannels = 1);
+	// Load signed 16-bit samples. See loadRawWave for the layout; the samples are always copied.
+	result loadRawWave16(const short *aMem, unsigned int aLength, float aSamplerate = 44100.0f, unsigned int aChannels = 1);
+	// Load float samples. aLength is the total number of samples in all channels together. Channels are not interleaved: all samples of the first
+	// channel come first, then all of the second, and so on. The samples are copied, unless aTakeOwnership is set and aCopy is not, in which case
+	// they are freed with delete[] later.
 	result loadRawWave(float *aMem, unsigned int aLength, float aSamplerate = 44100.0f, unsigned int aChannels = 1, bool aCopy = false, bool aTakeOwnership = true);
 
 	AudioSourceInstance *createInstance() override;

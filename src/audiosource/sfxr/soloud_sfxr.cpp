@@ -526,7 +526,7 @@ void Sfxr::resetParams()
 	mParams.sound_vol = 0.5f;
 }
 
-result Sfxr::loadParamsMem(unsigned char *aMem, unsigned int aLength, bool aCopy, bool aTakeOwnership)
+result Sfxr::loadParamsMem(const unsigned char *aMem, unsigned int aLength, bool aCopy, bool aTakeOwnership)
 {
 	MemoryFile mf;
 	int res = mf.openMem(aMem, aLength, aCopy, aTakeOwnership);

@@ -75,7 +75,8 @@ public:
 	char *mText;
 	Vizsn();
 	virtual ~Vizsn();
-	void setText(char *aText);
+	// Set the text to speak. Stops the voices which are playing this source.
+	void setText(const char *aText);
 
 public:
 	virtual AudioSourceInstance *createInstance();

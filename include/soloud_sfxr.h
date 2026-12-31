@@ -148,7 +148,8 @@ public:
 	virtual ~Sfxr();
 	void resetParams();
 	result loadParams(const char *aFilename);
-	result loadParamsMem(unsigned char *aMem, unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true);
+	// Load from an sfxr file in memory. With aTakeOwnership (and without aCopy), the memory is freed with delete[] afterwards.
+	result loadParamsMem(const unsigned char *aMem, unsigned int aLength, bool aCopy = false, bool aTakeOwnership = true);
 	result loadParamsFile(File *aFile);
 
 	result loadPreset(int aPresetNo, int aRandSeed);
