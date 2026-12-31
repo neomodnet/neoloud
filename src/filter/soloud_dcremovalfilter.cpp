@@ -31,7 +31,7 @@ namespace SoLoud
 {
 DCRemovalFilterInstance::DCRemovalFilterInstance(DCRemovalFilter *aParent)
 {
-	mParent = aParent;
+	mLength = aParent->mLength;
 	mBuffer = nullptr;
 	mBufferLength = 0;
 	mTotals = nullptr;
@@ -45,7 +45,7 @@ void DCRemovalFilterInstance::filter(float *aBuffer, unsigned int aSamples, unsi
 
 	if (mBuffer == nullptr)
 	{
-		mBufferLength = (int)std::ceil(mParent->mLength * aSamplerate);
+		mBufferLength = (int)std::ceil(mLength * aSamplerate);
 		mBuffer = new float[mBufferLength * aChannels];
 		mTotals = new float[aChannels];
 		unsigned int i;
