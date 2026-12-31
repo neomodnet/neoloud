@@ -32,6 +32,8 @@ freely, subject to the following restrictions:
 #ifndef SOLOUD_C_H_INCLUDED
 #define SOLOUD_C_H_INCLUDED
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -40,28 +42,17 @@ extern "C"
 	enum SOLOUD_ENUMS
 	{
 		SOLOUD_AUTO = 0,
-		SOLOUD_SDL1 = 1,
-		SOLOUD_SDL2 = 2,
+		SOLOUD_MINIAUDIO = 1,
 		SOLOUD_SDL3 = 2,
-		SOLOUD_PORTAUDIO = 3,
-		SOLOUD_WINMM = 4,
-		SOLOUD_XAUDIO2 = 5,
-		SOLOUD_WASAPI = 6,
-		SOLOUD_ALSA = 7,
-		SOLOUD_JACK = 8,
-		SOLOUD_OSS = 9,
-		SOLOUD_OPENAL = 10,
-		SOLOUD_COREAUDIO = 11,
-		SOLOUD_OPENSLES = 12,
-		SOLOUD_VITA_HOMEBREW = 13,
-		SOLOUD_MINIAUDIO = 14,
-		SOLOUD_NOSOUND = 15,
-		SOLOUD_NULLDRIVER = 16,
-		SOLOUD_BACKEND_MAX = 17,
+		SOLOUD_ASIO = 3,
+		SOLOUD_NOSOUND = 4,
+		SOLOUD_NULLDRIVER = 5,
+		SOLOUD_BACKEND_MAX = 6,
 		SOLOUD_CLIP_ROUNDOFF = 1,
 		SOLOUD_ENABLE_VISUALIZATION = 2,
 		SOLOUD_LEFT_HANDED_3D = 4,
 		SOLOUD_NO_FPU_REGISTER_CHANGE = 8,
+		SOLOUD_INIT_EXCLUSIVE = 16,
 		SOLOUD_WAVE_SQUARE = 0,
 		SOLOUD_WAVE_SAW = 1,
 		SOLOUD_WAVE_SIN = 2,
@@ -74,6 +65,19 @@ extern "C"
 		SOLOUD_RESAMPLER_POINT = 0,
 		SOLOUD_RESAMPLER_LINEAR = 1,
 		SOLOUD_RESAMPLER_CATMULLROM = 2,
+		AUDIOSOURCE_SHOULD_LOOP = 1,
+		AUDIOSOURCE_SINGLE_INSTANCE = 2,
+		AUDIOSOURCE_VISUALIZATION_DATA = 4,
+		AUDIOSOURCE_PROCESS_3D = 8,
+		AUDIOSOURCE_LISTENER_RELATIVE = 16,
+		AUDIOSOURCE_DISTANCE_DELAY = 32,
+		AUDIOSOURCE_INAUDIBLE_KILL = 64,
+		AUDIOSOURCE_INAUDIBLE_TICK = 128,
+		AUDIOSOURCE_DISABLE_AUTOSTOP = 256,
+		AUDIOSOURCE_NO_ATTENUATION = 0,
+		AUDIOSOURCE_INVERSE_DISTANCE = 1,
+		AUDIOSOURCE_LINEAR_DISTANCE = 2,
+		AUDIOSOURCE_EXPONENTIAL_DISTANCE = 3,
 		BASSBOOSTFILTER_WET = 0,
 		BASSBOOSTFILTER_BOOST = 1,
 		BIQUADRESONANTFILTER_LOWPASS = 0,
@@ -83,10 +87,26 @@ extern "C"
 		BIQUADRESONANTFILTER_TYPE = 1,
 		BIQUADRESONANTFILTER_FREQUENCY = 2,
 		BIQUADRESONANTFILTER_RESONANCE = 3,
+		DUCKFILTER_WET = 0,
+		DUCKFILTER_ONRAMP = 1,
+		DUCKFILTER_OFFRAMP = 2,
+		DUCKFILTER_LEVEL = 3,
 		ECHOFILTER_WET = 0,
 		ECHOFILTER_DELAY = 1,
 		ECHOFILTER_DECAY = 2,
 		ECHOFILTER_FILTER = 3,
+		EQFILTER_WET = 0,
+		EQFILTER_BAND1 = 1,
+		EQFILTER_BAND2 = 2,
+		EQFILTER_BAND3 = 3,
+		EQFILTER_BAND4 = 4,
+		EQFILTER_BAND5 = 5,
+		EQFILTER_BAND6 = 6,
+		EQFILTER_BAND7 = 7,
+		EQFILTER_BAND8 = 8,
+		FILTER_FLOAT_PARAM = 0,
+		FILTER_INT_PARAM = 1,
+		FILTER_BOOL_PARAM = 2,
 		FLANGERFILTER_WET = 0,
 		FLANGERFILTER_DELAY = 1,
 		FLANGERFILTER_FREQ = 2,
@@ -127,22 +147,35 @@ extern "C"
 		VIC_NOISE = 3,
 		VIC_MAX_REGS = 4,
 		WAVESHAPERFILTER_WET = 0,
-		WAVESHAPERFILTER_AMOUNT = 1
+		WAVESHAPERFILTER_AMOUNT = 1,
+		SOLOUD_SO_NO_ERROR = 0,
+		SOLOUD_INVALID_PARAMETER = 1,
+		SOLOUD_FILE_NOT_FOUND = 2,
+		SOLOUD_FILE_LOAD_FAILED = 3,
+		SOLOUD_DLL_NOT_FOUND = 4,
+		SOLOUD_OUT_OF_MEMORY = 5,
+		SOLOUD_NOT_IMPLEMENTED = 6,
+		SOLOUD_UNKNOWN_ERROR = 7,
+		SOLOUD_SAMPLE_FLOAT32 = 0,
+		SOLOUD_SAMPLE_UNSIGNED8 = 1,
+		SOLOUD_SAMPLE_SIGNED16 = 2,
+		SOLOUD_SAMPLE_SIGNED24 = 3,
+		SOLOUD_SAMPLE_SIGNED32 = 4,
 	};
 
 	// Object handle typedefs
-	typedef void *AlignedFloatBuffer;
-	typedef void *TinyAlignedFloatBuffer;
 	typedef void *Soloud;
-	typedef void *Ay;
 	typedef void *AudioCollider;
 	typedef void *AudioAttenuator;
 	typedef void *AudioSource;
+	typedef void *Ay;
 	typedef void *BassboostFilter;
 	typedef void *BiquadResonantFilter;
 	typedef void *Bus;
 	typedef void *DCRemovalFilter;
+	typedef void *DuckFilter;
 	typedef void *EchoFilter;
+	typedef void *EqFilter;
 	typedef void *Fader;
 	typedef void *FFTFilter;
 	typedef void *Filter;
@@ -164,14 +197,29 @@ extern "C"
 	typedef void *WavStream;
 	typedef void *File;
 
+	typedef struct DeviceInfo
+	{
+		char name[256];
+		char identifier[128];
+		unsigned int backend;
+		bool isDefault;
+		bool isExclusive;
+		void *nativeDeviceInfo;
+	} DeviceInfo;
+
+	typedef void (*logFunctionType)(const char *aOutputString, void *aUserdata);
+
 	/*
 	 * Soloud
 	 */
 	void Soloud_destroy(Soloud *aSoloud);
-	Soloud *Soloud_create();
+	Soloud *Soloud_create(void);
 	int Soloud_init(Soloud *aSoloud);
 	int Soloud_initEx(Soloud *aSoloud, unsigned int aFlags /* = Soloud::CLIP_ROUNDOFF */, unsigned int aBackend /* = Soloud::AUTO */,
-	                  unsigned int aSamplerate /* = Soloud::AUTO */, unsigned int aBufferSize /* = Soloud::AUTO */, unsigned int aChannels /* = 2 */);
+	                  unsigned int aSamplerate /* = Soloud::AUTO */, unsigned int aBufferSize /* = Soloud::AUTO */, unsigned int aChannels /* = 2 */,
+	                  const char *aDeviceIdentifier /* = nullptr */);
+	int Soloud_pause(Soloud *aSoloud);
+	int Soloud_resume(Soloud *aSoloud);
 	void Soloud_deinit(Soloud *aSoloud);
 	unsigned int Soloud_getVersion(Soloud *aSoloud);
 	const char *Soloud_getErrorString(Soloud *aSoloud, int aErrorCode);
@@ -180,6 +228,15 @@ extern "C"
 	unsigned int Soloud_getBackendChannels(Soloud *aSoloud);
 	unsigned int Soloud_getBackendSamplerate(Soloud *aSoloud);
 	unsigned int Soloud_getBackendBufferSize(Soloud *aSoloud);
+	int Soloud_enumerateDevices(Soloud *aSoloud, DeviceInfo **ppDevices, unsigned int *pDeviceCount);
+	int Soloud_enumerateDevicesEx(Soloud *aSoloud, DeviceInfo **ppDevices, unsigned int *pDeviceCount, unsigned int aBackend /* = Soloud::AUTO */);
+	int Soloud_getCurrentDevice(Soloud *aSoloud, DeviceInfo *pDeviceInfo);
+	int Soloud_setDevice(Soloud *aSoloud, const char *deviceIdentifier);
+	int Soloud_getDeviceLatency(Soloud *aSoloud, unsigned int *pLatencyFrames);
+	int Soloud_getDeviceLatencyEx(Soloud *aSoloud, unsigned int *pLatencyFrames, unsigned int *pCallbackFrames /* = nullptr */);
+	int Soloud_getBufferSizeLimits(Soloud *aSoloud, unsigned int *pMinSize, unsigned int *pMaxSize, unsigned int *pPreferredSize, int *pGranularity);
+	int Soloud_openDeviceControlPanel(Soloud *aSoloud);
+	int Soloud_isDeviceLost(Soloud *aSoloud);
 	int Soloud_setSpeakerPosition(Soloud *aSoloud, unsigned int aChannel, float aX, float aY, float aZ);
 	int Soloud_getSpeakerPosition(Soloud *aSoloud, unsigned int aChannel, float *aX, float *aY, float *aZ);
 	unsigned int Soloud_play(Soloud *aSoloud, AudioSource *aSound);
@@ -218,6 +275,8 @@ extern "C"
 	unsigned int Soloud_getVoiceCount(Soloud *aSoloud);
 	int Soloud_isValidVoiceHandle(Soloud *aSoloud, unsigned int aVoiceHandle);
 	float Soloud_getRelativePlaySpeed(Soloud *aSoloud, unsigned int aVoiceHandle);
+	float Soloud_getTempo(Soloud *aSoloud, unsigned int aVoiceHandle);
+	float Soloud_getPitchShift(Soloud *aSoloud, unsigned int aVoiceHandle);
 	float Soloud_getPostClipScaler(Soloud *aSoloud);
 	unsigned int Soloud_getMainResampler(Soloud *aSoloud);
 	float Soloud_getGlobalVolume(Soloud *aSoloud);
@@ -236,6 +295,8 @@ extern "C"
 	void Soloud_setPause(Soloud *aSoloud, unsigned int aVoiceHandle, int aPause);
 	void Soloud_setPauseAll(Soloud *aSoloud, int aPause);
 	int Soloud_setRelativePlaySpeed(Soloud *aSoloud, unsigned int aVoiceHandle, float aSpeed);
+	int Soloud_setTempo(Soloud *aSoloud, unsigned int aVoiceHandle, float aTempo);
+	int Soloud_setPitchShift(Soloud *aSoloud, unsigned int aVoiceHandle, float aFactor);
 	void Soloud_setProtectVoice(Soloud *aSoloud, unsigned int aVoiceHandle, int aProtect);
 	void Soloud_setSamplerate(Soloud *aSoloud, unsigned int aVoiceHandle, float aSamplerate);
 	void Soloud_setPan(Soloud *aSoloud, unsigned int aVoiceHandle, float aPan);
@@ -246,11 +307,13 @@ extern "C"
 	void Soloud_fadeVolume(Soloud *aSoloud, unsigned int aVoiceHandle, float aTo, double aTime);
 	void Soloud_fadePan(Soloud *aSoloud, unsigned int aVoiceHandle, float aTo, double aTime);
 	void Soloud_fadeRelativePlaySpeed(Soloud *aSoloud, unsigned int aVoiceHandle, float aTo, double aTime);
+	void Soloud_fadeTempo(Soloud *aSoloud, unsigned int aVoiceHandle, float aTo, double aTime);
 	void Soloud_fadeGlobalVolume(Soloud *aSoloud, float aTo, double aTime);
 	void Soloud_schedulePause(Soloud *aSoloud, unsigned int aVoiceHandle, double aTime);
 	void Soloud_scheduleStop(Soloud *aSoloud, unsigned int aVoiceHandle, double aTime);
 	void Soloud_oscillateVolume(Soloud *aSoloud, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime);
 	void Soloud_oscillatePan(Soloud *aSoloud, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime);
+	void Soloud_oscillateTempo(Soloud *aSoloud, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime);
 	void Soloud_oscillateRelativePlaySpeed(Soloud *aSoloud, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime);
 	void Soloud_oscillateGlobalVolume(Soloud *aSoloud, float aFrom, float aTo, double aTime);
 	void Soloud_setGlobalFilter(Soloud *aSoloud, unsigned int aFilterId, Filter *aFilter);
@@ -284,16 +347,22 @@ extern "C"
 	void Soloud_set3dSourceMinMaxDistance(Soloud *aSoloud, unsigned int aVoiceHandle, float aMinDistance, float aMaxDistance);
 	void Soloud_set3dSourceAttenuation(Soloud *aSoloud, unsigned int aVoiceHandle, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
 	void Soloud_set3dSourceDopplerFactor(Soloud *aSoloud, unsigned int aVoiceHandle, float aDopplerFactor);
-	void Soloud_mix(Soloud *aSoloud, float *aBuffer, unsigned int aSamples);
-	void Soloud_mixSigned16(Soloud *aSoloud, short *aBuffer, unsigned int aSamples);
+	void Soloud_mix(Soloud *aSoloud, void *aBuffer, unsigned int aSamples);
+	void Soloud_mixEx(Soloud *aSoloud, void *aBuffer, unsigned int aSamples, unsigned int aFormat /* = mixing::SAMPLE_FLOAT32 */);
+	void Soloud_mixPlanar(Soloud *aSoloud, void *const *aBuffers, unsigned int aSamples);
+	void Soloud_mixPlanarEx(Soloud *aSoloud, void *const *aBuffers, unsigned int aSamples, unsigned int aFormat /* = mixing::SAMPLE_FLOAT32 */);
 
 	/*
 	 * Ay
 	 */
 	void Ay_destroy(Ay *aAy);
-	Ay *Ay_create();
+	Ay *Ay_create(void);
+	int Ay_load(Ay *aAy, const char *aFilename);
+	int Ay_loadFile(Ay *aAy, File *aFile);
+	int Ay_loadMem(Ay *aAy, const unsigned char *aMem, unsigned int aLength, int aCopy, int aTakeOwnership);
 	void Ay_setVolume(Ay *aAy, float aVolume);
 	void Ay_setLooping(Ay *aAy, int aLoop);
+	void Ay_setSingleInstance(Ay *aAy, int aSingleInstance);
 	void Ay_setAutoStop(Ay *aAy, int aAutoStop);
 	void Ay_set3dMinMaxDistance(Ay *aAy, float aMinDistance, float aMaxDistance);
 	void Ay_set3dAttenuation(Ay *aAy, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -306,6 +375,8 @@ extern "C"
 	void Ay_setInaudibleBehavior(Ay *aAy, int aMustTick, int aKill);
 	void Ay_setLoopPoint(Ay *aAy, double aLoopPoint);
 	double Ay_getLoopPoint(Ay *aAy);
+	unsigned int Ay_getChannels(Ay *aAy);
+	float Ay_getBaseSamplerate(Ay *aAy);
 	void Ay_setFilter(Ay *aAy, unsigned int aFilterId, Filter *aFilter);
 	void Ay_stop(Ay *aAy);
 
@@ -313,31 +384,31 @@ extern "C"
 	 * BassboostFilter
 	 */
 	void BassboostFilter_destroy(BassboostFilter *aBassboostFilter);
+	BassboostFilter *BassboostFilter_create(void);
 	int BassboostFilter_getParamCount(BassboostFilter *aBassboostFilter);
 	const char *BassboostFilter_getParamName(BassboostFilter *aBassboostFilter, unsigned int aParamIndex);
 	unsigned int BassboostFilter_getParamType(BassboostFilter *aBassboostFilter, unsigned int aParamIndex);
 	float BassboostFilter_getParamMax(BassboostFilter *aBassboostFilter, unsigned int aParamIndex);
 	float BassboostFilter_getParamMin(BassboostFilter *aBassboostFilter, unsigned int aParamIndex);
 	int BassboostFilter_setParams(BassboostFilter *aBassboostFilter, float aBoost);
-	BassboostFilter *BassboostFilter_create();
 
 	/*
 	 * BiquadResonantFilter
 	 */
 	void BiquadResonantFilter_destroy(BiquadResonantFilter *aBiquadResonantFilter);
+	BiquadResonantFilter *BiquadResonantFilter_create(void);
 	int BiquadResonantFilter_getParamCount(BiquadResonantFilter *aBiquadResonantFilter);
 	const char *BiquadResonantFilter_getParamName(BiquadResonantFilter *aBiquadResonantFilter, unsigned int aParamIndex);
 	unsigned int BiquadResonantFilter_getParamType(BiquadResonantFilter *aBiquadResonantFilter, unsigned int aParamIndex);
 	float BiquadResonantFilter_getParamMax(BiquadResonantFilter *aBiquadResonantFilter, unsigned int aParamIndex);
 	float BiquadResonantFilter_getParamMin(BiquadResonantFilter *aBiquadResonantFilter, unsigned int aParamIndex);
-	BiquadResonantFilter *BiquadResonantFilter_create();
 	int BiquadResonantFilter_setParams(BiquadResonantFilter *aBiquadResonantFilter, int aType, float aFrequency, float aResonance);
 
 	/*
 	 * Bus
 	 */
 	void Bus_destroy(Bus *aBus);
-	Bus *Bus_create();
+	Bus *Bus_create(void);
 	void Bus_setFilter(Bus *aBus, unsigned int aFilterId, Filter *aFilter);
 	unsigned int Bus_play(Bus *aBus, AudioSource *aSound);
 	unsigned int Bus_playEx(Bus *aBus, AudioSource *aSound, float aVolume /* = 1.0f */, float aPan /* = 0.0f */, int aPaused /* = 0 */);
@@ -360,6 +431,7 @@ extern "C"
 	void Bus_setResampler(Bus *aBus, unsigned int aResampler);
 	void Bus_setVolume(Bus *aBus, float aVolume);
 	void Bus_setLooping(Bus *aBus, int aLoop);
+	void Bus_setSingleInstance(Bus *aBus, int aSingleInstance);
 	void Bus_setAutoStop(Bus *aBus, int aAutoStop);
 	void Bus_set3dMinMaxDistance(Bus *aBus, float aMinDistance, float aMaxDistance);
 	void Bus_set3dAttenuation(Bus *aBus, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -372,13 +444,15 @@ extern "C"
 	void Bus_setInaudibleBehavior(Bus *aBus, int aMustTick, int aKill);
 	void Bus_setLoopPoint(Bus *aBus, double aLoopPoint);
 	double Bus_getLoopPoint(Bus *aBus);
+	unsigned int Bus_getChannels(Bus *aBus);
+	float Bus_getBaseSamplerate(Bus *aBus);
 	void Bus_stop(Bus *aBus);
 
 	/*
 	 * DCRemovalFilter
 	 */
 	void DCRemovalFilter_destroy(DCRemovalFilter *aDCRemovalFilter);
-	DCRemovalFilter *DCRemovalFilter_create();
+	DCRemovalFilter *DCRemovalFilter_create(void);
 	int DCRemovalFilter_setParams(DCRemovalFilter *aDCRemovalFilter);
 	int DCRemovalFilter_setParamsEx(DCRemovalFilter *aDCRemovalFilter, float aLength /* = 0.1f */);
 	int DCRemovalFilter_getParamCount(DCRemovalFilter *aDCRemovalFilter);
@@ -388,23 +462,49 @@ extern "C"
 	float DCRemovalFilter_getParamMin(DCRemovalFilter *aDCRemovalFilter, unsigned int aParamIndex);
 
 	/*
+	 * DuckFilter
+	 */
+	void DuckFilter_destroy(DuckFilter *aDuckFilter);
+	DuckFilter *DuckFilter_create(void);
+	int DuckFilter_getParamCount(DuckFilter *aDuckFilter);
+	const char *DuckFilter_getParamName(DuckFilter *aDuckFilter, unsigned int aParamIndex);
+	unsigned int DuckFilter_getParamType(DuckFilter *aDuckFilter, unsigned int aParamIndex);
+	float DuckFilter_getParamMax(DuckFilter *aDuckFilter, unsigned int aParamIndex);
+	float DuckFilter_getParamMin(DuckFilter *aDuckFilter, unsigned int aParamIndex);
+	int DuckFilter_setParams(DuckFilter *aDuckFilter, Soloud *aSoloud, unsigned int aListenTo);
+	int DuckFilter_setParamsEx(DuckFilter *aDuckFilter, Soloud *aSoloud, unsigned int aListenTo, float aOnRamp /* = 0.1f */, float aOffRamp /* = 0.5f */,
+	                           float aLevel /* = 0.1f */);
+
+	/*
 	 * EchoFilter
 	 */
 	void EchoFilter_destroy(EchoFilter *aEchoFilter);
+	EchoFilter *EchoFilter_create(void);
 	int EchoFilter_getParamCount(EchoFilter *aEchoFilter);
 	const char *EchoFilter_getParamName(EchoFilter *aEchoFilter, unsigned int aParamIndex);
 	unsigned int EchoFilter_getParamType(EchoFilter *aEchoFilter, unsigned int aParamIndex);
 	float EchoFilter_getParamMax(EchoFilter *aEchoFilter, unsigned int aParamIndex);
 	float EchoFilter_getParamMin(EchoFilter *aEchoFilter, unsigned int aParamIndex);
-	EchoFilter *EchoFilter_create();
 	int EchoFilter_setParams(EchoFilter *aEchoFilter, float aDelay);
 	int EchoFilter_setParamsEx(EchoFilter *aEchoFilter, float aDelay, float aDecay /* = 0.7f */, float aFilter /* = 0.0f */);
+
+	/*
+	 * EqFilter
+	 */
+	void EqFilter_destroy(EqFilter *aEqFilter);
+	EqFilter *EqFilter_create(void);
+	int EqFilter_getParamCount(EqFilter *aEqFilter);
+	const char *EqFilter_getParamName(EqFilter *aEqFilter, unsigned int aParamIndex);
+	unsigned int EqFilter_getParamType(EqFilter *aEqFilter, unsigned int aParamIndex);
+	float EqFilter_getParamMax(EqFilter *aEqFilter, unsigned int aParamIndex);
+	float EqFilter_getParamMin(EqFilter *aEqFilter, unsigned int aParamIndex);
+	int EqFilter_setParam(EqFilter *aEqFilter, unsigned int aBand, float aVolume);
 
 	/*
 	 * FFTFilter
 	 */
 	void FFTFilter_destroy(FFTFilter *aFFTFilter);
-	FFTFilter *FFTFilter_create();
+	FFTFilter *FFTFilter_create(void);
 	int FFTFilter_getParamCount(FFTFilter *aFFTFilter);
 	const char *FFTFilter_getParamName(FFTFilter *aFFTFilter, unsigned int aParamIndex);
 	unsigned int FFTFilter_getParamType(FFTFilter *aFFTFilter, unsigned int aParamIndex);
@@ -415,51 +515,52 @@ extern "C"
 	 * FlangerFilter
 	 */
 	void FlangerFilter_destroy(FlangerFilter *aFlangerFilter);
+	FlangerFilter *FlangerFilter_create(void);
 	int FlangerFilter_getParamCount(FlangerFilter *aFlangerFilter);
 	const char *FlangerFilter_getParamName(FlangerFilter *aFlangerFilter, unsigned int aParamIndex);
 	unsigned int FlangerFilter_getParamType(FlangerFilter *aFlangerFilter, unsigned int aParamIndex);
 	float FlangerFilter_getParamMax(FlangerFilter *aFlangerFilter, unsigned int aParamIndex);
 	float FlangerFilter_getParamMin(FlangerFilter *aFlangerFilter, unsigned int aParamIndex);
-	FlangerFilter *FlangerFilter_create();
 	int FlangerFilter_setParams(FlangerFilter *aFlangerFilter, float aDelay, float aFreq);
 
 	/*
 	 * FreeverbFilter
 	 */
 	void FreeverbFilter_destroy(FreeverbFilter *aFreeverbFilter);
+	FreeverbFilter *FreeverbFilter_create(void);
 	int FreeverbFilter_getParamCount(FreeverbFilter *aFreeverbFilter);
 	const char *FreeverbFilter_getParamName(FreeverbFilter *aFreeverbFilter, unsigned int aParamIndex);
 	unsigned int FreeverbFilter_getParamType(FreeverbFilter *aFreeverbFilter, unsigned int aParamIndex);
 	float FreeverbFilter_getParamMax(FreeverbFilter *aFreeverbFilter, unsigned int aParamIndex);
 	float FreeverbFilter_getParamMin(FreeverbFilter *aFreeverbFilter, unsigned int aParamIndex);
-	FreeverbFilter *FreeverbFilter_create();
 	int FreeverbFilter_setParams(FreeverbFilter *aFreeverbFilter, float aMode, float aRoomSize, float aDamp, float aWidth);
 
 	/*
 	 * LofiFilter
 	 */
 	void LofiFilter_destroy(LofiFilter *aLofiFilter);
+	LofiFilter *LofiFilter_create(void);
 	int LofiFilter_getParamCount(LofiFilter *aLofiFilter);
 	const char *LofiFilter_getParamName(LofiFilter *aLofiFilter, unsigned int aParamIndex);
 	unsigned int LofiFilter_getParamType(LofiFilter *aLofiFilter, unsigned int aParamIndex);
 	float LofiFilter_getParamMax(LofiFilter *aLofiFilter, unsigned int aParamIndex);
 	float LofiFilter_getParamMin(LofiFilter *aLofiFilter, unsigned int aParamIndex);
-	LofiFilter *LofiFilter_create();
 	int LofiFilter_setParams(LofiFilter *aLofiFilter, float aSampleRate, float aBitdepth);
 
 	/*
 	 * Monotone
 	 */
 	void Monotone_destroy(Monotone *aMonotone);
-	Monotone *Monotone_create();
+	Monotone *Monotone_create(void);
 	int Monotone_setParams(Monotone *aMonotone, int aHardwareChannels);
-	int Monotone_setParamsEx(Monotone *aMonotone, int aHardwareChannels, int aWaveform /* = Soloud::WAVE_SQUARE */);
+	int Monotone_setParamsEx(Monotone *aMonotone, int aHardwareChannels, int aWaveform /* = 0 */);
 	int Monotone_load(Monotone *aMonotone, const char *aFilename);
 	int Monotone_loadMem(Monotone *aMonotone, const unsigned char *aMem, unsigned int aLength);
 	int Monotone_loadMemEx(Monotone *aMonotone, const unsigned char *aMem, unsigned int aLength, int aCopy /* = false */, int aTakeOwnership /* = true */);
 	int Monotone_loadFile(Monotone *aMonotone, File *aFile);
 	void Monotone_setVolume(Monotone *aMonotone, float aVolume);
 	void Monotone_setLooping(Monotone *aMonotone, int aLoop);
+	void Monotone_setSingleInstance(Monotone *aMonotone, int aSingleInstance);
 	void Monotone_setAutoStop(Monotone *aMonotone, int aAutoStop);
 	void Monotone_set3dMinMaxDistance(Monotone *aMonotone, float aMinDistance, float aMaxDistance);
 	void Monotone_set3dAttenuation(Monotone *aMonotone, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -472,6 +573,8 @@ extern "C"
 	void Monotone_setInaudibleBehavior(Monotone *aMonotone, int aMustTick, int aKill);
 	void Monotone_setLoopPoint(Monotone *aMonotone, double aLoopPoint);
 	double Monotone_getLoopPoint(Monotone *aMonotone);
+	unsigned int Monotone_getChannels(Monotone *aMonotone);
+	float Monotone_getBaseSamplerate(Monotone *aMonotone);
 	void Monotone_setFilter(Monotone *aMonotone, unsigned int aFilterId, Filter *aFilter);
 	void Monotone_stop(Monotone *aMonotone);
 
@@ -479,12 +582,13 @@ extern "C"
 	 * Noise
 	 */
 	void Noise_destroy(Noise *aNoise);
-	Noise *Noise_create();
+	Noise *Noise_create(void);
 	void Noise_setOctaveScale(Noise *aNoise, float aOct0, float aOct1, float aOct2, float aOct3, float aOct4, float aOct5, float aOct6, float aOct7, float aOct8,
 	                          float aOct9);
 	void Noise_setType(Noise *aNoise, int aType);
 	void Noise_setVolume(Noise *aNoise, float aVolume);
 	void Noise_setLooping(Noise *aNoise, int aLoop);
+	void Noise_setSingleInstance(Noise *aNoise, int aSingleInstance);
 	void Noise_setAutoStop(Noise *aNoise, int aAutoStop);
 	void Noise_set3dMinMaxDistance(Noise *aNoise, float aMinDistance, float aMaxDistance);
 	void Noise_set3dAttenuation(Noise *aNoise, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -497,6 +601,8 @@ extern "C"
 	void Noise_setInaudibleBehavior(Noise *aNoise, int aMustTick, int aKill);
 	void Noise_setLoopPoint(Noise *aNoise, double aLoopPoint);
 	double Noise_getLoopPoint(Noise *aNoise);
+	unsigned int Noise_getChannels(Noise *aNoise);
+	float Noise_getBaseSamplerate(Noise *aNoise);
 	void Noise_setFilter(Noise *aNoise, unsigned int aFilterId, Filter *aFilter);
 	void Noise_stop(Noise *aNoise);
 
@@ -504,13 +610,14 @@ extern "C"
 	 * Openmpt
 	 */
 	void Openmpt_destroy(Openmpt *aOpenmpt);
-	Openmpt *Openmpt_create();
+	Openmpt *Openmpt_create(void);
 	int Openmpt_load(Openmpt *aOpenmpt, const char *aFilename);
 	int Openmpt_loadMem(Openmpt *aOpenmpt, const unsigned char *aMem, unsigned int aLength);
 	int Openmpt_loadMemEx(Openmpt *aOpenmpt, const unsigned char *aMem, unsigned int aLength, int aCopy /* = false */, int aTakeOwnership /* = true */);
 	int Openmpt_loadFile(Openmpt *aOpenmpt, File *aFile);
 	void Openmpt_setVolume(Openmpt *aOpenmpt, float aVolume);
 	void Openmpt_setLooping(Openmpt *aOpenmpt, int aLoop);
+	void Openmpt_setSingleInstance(Openmpt *aOpenmpt, int aSingleInstance);
 	void Openmpt_setAutoStop(Openmpt *aOpenmpt, int aAutoStop);
 	void Openmpt_set3dMinMaxDistance(Openmpt *aOpenmpt, float aMinDistance, float aMaxDistance);
 	void Openmpt_set3dAttenuation(Openmpt *aOpenmpt, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -523,6 +630,8 @@ extern "C"
 	void Openmpt_setInaudibleBehavior(Openmpt *aOpenmpt, int aMustTick, int aKill);
 	void Openmpt_setLoopPoint(Openmpt *aOpenmpt, double aLoopPoint);
 	double Openmpt_getLoopPoint(Openmpt *aOpenmpt);
+	unsigned int Openmpt_getChannels(Openmpt *aOpenmpt);
+	float Openmpt_getBaseSamplerate(Openmpt *aOpenmpt);
 	void Openmpt_setFilter(Openmpt *aOpenmpt, unsigned int aFilterId, Filter *aFilter);
 	void Openmpt_stop(Openmpt *aOpenmpt);
 
@@ -530,7 +639,7 @@ extern "C"
 	 * Queue
 	 */
 	void Queue_destroy(Queue *aQueue);
-	Queue *Queue_create();
+	Queue *Queue_create(void);
 	int Queue_play(Queue *aQueue, AudioSource *aSound);
 	unsigned int Queue_getQueueCount(Queue *aQueue);
 	int Queue_isCurrentlyPlaying(Queue *aQueue, AudioSource *aSound);
@@ -539,6 +648,7 @@ extern "C"
 	int Queue_setParamsEx(Queue *aQueue, float aSamplerate, unsigned int aChannels /* = 2 */);
 	void Queue_setVolume(Queue *aQueue, float aVolume);
 	void Queue_setLooping(Queue *aQueue, int aLoop);
+	void Queue_setSingleInstance(Queue *aQueue, int aSingleInstance);
 	void Queue_setAutoStop(Queue *aQueue, int aAutoStop);
 	void Queue_set3dMinMaxDistance(Queue *aQueue, float aMinDistance, float aMaxDistance);
 	void Queue_set3dAttenuation(Queue *aQueue, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -551,6 +661,8 @@ extern "C"
 	void Queue_setInaudibleBehavior(Queue *aQueue, int aMustTick, int aKill);
 	void Queue_setLoopPoint(Queue *aQueue, double aLoopPoint);
 	double Queue_getLoopPoint(Queue *aQueue);
+	unsigned int Queue_getChannels(Queue *aQueue);
+	float Queue_getBaseSamplerate(Queue *aQueue);
 	void Queue_setFilter(Queue *aQueue, unsigned int aFilterId, Filter *aFilter);
 	void Queue_stop(Queue *aQueue);
 
@@ -558,19 +670,19 @@ extern "C"
 	 * RobotizeFilter
 	 */
 	void RobotizeFilter_destroy(RobotizeFilter *aRobotizeFilter);
+	RobotizeFilter *RobotizeFilter_create(void);
 	int RobotizeFilter_getParamCount(RobotizeFilter *aRobotizeFilter);
 	const char *RobotizeFilter_getParamName(RobotizeFilter *aRobotizeFilter, unsigned int aParamIndex);
 	unsigned int RobotizeFilter_getParamType(RobotizeFilter *aRobotizeFilter, unsigned int aParamIndex);
 	float RobotizeFilter_getParamMax(RobotizeFilter *aRobotizeFilter, unsigned int aParamIndex);
 	float RobotizeFilter_getParamMin(RobotizeFilter *aRobotizeFilter, unsigned int aParamIndex);
 	void RobotizeFilter_setParams(RobotizeFilter *aRobotizeFilter, float aFreq, int aWaveform);
-	RobotizeFilter *RobotizeFilter_create();
 
 	/*
 	 * Sfxr
 	 */
 	void Sfxr_destroy(Sfxr *aSfxr);
-	Sfxr *Sfxr_create();
+	Sfxr *Sfxr_create(void);
 	void Sfxr_resetParams(Sfxr *aSfxr);
 	int Sfxr_loadParams(Sfxr *aSfxr, const char *aFilename);
 	int Sfxr_loadParamsMem(Sfxr *aSfxr, unsigned char *aMem, unsigned int aLength);
@@ -579,6 +691,7 @@ extern "C"
 	int Sfxr_loadPreset(Sfxr *aSfxr, int aPresetNo, int aRandSeed);
 	void Sfxr_setVolume(Sfxr *aSfxr, float aVolume);
 	void Sfxr_setLooping(Sfxr *aSfxr, int aLoop);
+	void Sfxr_setSingleInstance(Sfxr *aSfxr, int aSingleInstance);
 	void Sfxr_setAutoStop(Sfxr *aSfxr, int aAutoStop);
 	void Sfxr_set3dMinMaxDistance(Sfxr *aSfxr, float aMinDistance, float aMaxDistance);
 	void Sfxr_set3dAttenuation(Sfxr *aSfxr, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -591,6 +704,8 @@ extern "C"
 	void Sfxr_setInaudibleBehavior(Sfxr *aSfxr, int aMustTick, int aKill);
 	void Sfxr_setLoopPoint(Sfxr *aSfxr, double aLoopPoint);
 	double Sfxr_getLoopPoint(Sfxr *aSfxr);
+	unsigned int Sfxr_getChannels(Sfxr *aSfxr);
+	float Sfxr_getBaseSamplerate(Sfxr *aSfxr);
 	void Sfxr_setFilter(Sfxr *aSfxr, unsigned int aFilterId, Filter *aFilter);
 	void Sfxr_stop(Sfxr *aSfxr);
 
@@ -598,13 +713,14 @@ extern "C"
 	 * Speech
 	 */
 	void Speech_destroy(Speech *aSpeech);
-	Speech *Speech_create();
+	Speech *Speech_create(void);
 	int Speech_setText(Speech *aSpeech, const char *aText);
 	int Speech_setParams(Speech *aSpeech);
 	int Speech_setParamsEx(Speech *aSpeech, unsigned int aBaseFrequency /* = 1330 */, float aBaseSpeed /* = 10.0f */, float aBaseDeclination /* = 0.5f */,
 	                       int aBaseWaveform /* = KW_TRIANGLE */);
 	void Speech_setVolume(Speech *aSpeech, float aVolume);
 	void Speech_setLooping(Speech *aSpeech, int aLoop);
+	void Speech_setSingleInstance(Speech *aSpeech, int aSingleInstance);
 	void Speech_setAutoStop(Speech *aSpeech, int aAutoStop);
 	void Speech_set3dMinMaxDistance(Speech *aSpeech, float aMinDistance, float aMaxDistance);
 	void Speech_set3dAttenuation(Speech *aSpeech, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -617,6 +733,8 @@ extern "C"
 	void Speech_setInaudibleBehavior(Speech *aSpeech, int aMustTick, int aKill);
 	void Speech_setLoopPoint(Speech *aSpeech, double aLoopPoint);
 	double Speech_getLoopPoint(Speech *aSpeech);
+	unsigned int Speech_getChannels(Speech *aSpeech);
+	float Speech_getBaseSamplerate(Speech *aSpeech);
 	void Speech_setFilter(Speech *aSpeech, unsigned int aFilterId, Filter *aFilter);
 	void Speech_stop(Speech *aSpeech);
 
@@ -624,13 +742,14 @@ extern "C"
 	 * TedSid
 	 */
 	void TedSid_destroy(TedSid *aTedSid);
-	TedSid *TedSid_create();
+	TedSid *TedSid_create(void);
 	int TedSid_load(TedSid *aTedSid, const char *aFilename);
 	int TedSid_loadMem(TedSid *aTedSid, const unsigned char *aMem, unsigned int aLength);
 	int TedSid_loadMemEx(TedSid *aTedSid, const unsigned char *aMem, unsigned int aLength, int aCopy /* = false */, int aTakeOwnership /* = true */);
 	int TedSid_loadFile(TedSid *aTedSid, File *aFile);
 	void TedSid_setVolume(TedSid *aTedSid, float aVolume);
 	void TedSid_setLooping(TedSid *aTedSid, int aLoop);
+	void TedSid_setSingleInstance(TedSid *aTedSid, int aSingleInstance);
 	void TedSid_setAutoStop(TedSid *aTedSid, int aAutoStop);
 	void TedSid_set3dMinMaxDistance(TedSid *aTedSid, float aMinDistance, float aMaxDistance);
 	void TedSid_set3dAttenuation(TedSid *aTedSid, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -643,6 +762,8 @@ extern "C"
 	void TedSid_setInaudibleBehavior(TedSid *aTedSid, int aMustTick, int aKill);
 	void TedSid_setLoopPoint(TedSid *aTedSid, double aLoopPoint);
 	double TedSid_getLoopPoint(TedSid *aTedSid);
+	unsigned int TedSid_getChannels(TedSid *aTedSid);
+	float TedSid_getBaseSamplerate(TedSid *aTedSid);
 	void TedSid_setFilter(TedSid *aTedSid, unsigned int aFilterId, Filter *aFilter);
 	void TedSid_stop(TedSid *aTedSid);
 
@@ -650,13 +771,14 @@ extern "C"
 	 * Vic
 	 */
 	void Vic_destroy(Vic *aVic);
-	Vic *Vic_create();
+	Vic *Vic_create(void);
 	void Vic_setModel(Vic *aVic, int model);
 	int Vic_getModel(Vic *aVic);
 	void Vic_setRegister(Vic *aVic, int reg, unsigned char value);
 	unsigned char Vic_getRegister(Vic *aVic, int reg);
 	void Vic_setVolume(Vic *aVic, float aVolume);
 	void Vic_setLooping(Vic *aVic, int aLoop);
+	void Vic_setSingleInstance(Vic *aVic, int aSingleInstance);
 	void Vic_setAutoStop(Vic *aVic, int aAutoStop);
 	void Vic_set3dMinMaxDistance(Vic *aVic, float aMinDistance, float aMaxDistance);
 	void Vic_set3dAttenuation(Vic *aVic, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -669,6 +791,8 @@ extern "C"
 	void Vic_setInaudibleBehavior(Vic *aVic, int aMustTick, int aKill);
 	void Vic_setLoopPoint(Vic *aVic, double aLoopPoint);
 	double Vic_getLoopPoint(Vic *aVic);
+	unsigned int Vic_getChannels(Vic *aVic);
+	float Vic_getBaseSamplerate(Vic *aVic);
 	void Vic_setFilter(Vic *aVic, unsigned int aFilterId, Filter *aFilter);
 	void Vic_stop(Vic *aVic);
 
@@ -676,10 +800,11 @@ extern "C"
 	 * Vizsn
 	 */
 	void Vizsn_destroy(Vizsn *aVizsn);
-	Vizsn *Vizsn_create();
+	Vizsn *Vizsn_create(void);
 	void Vizsn_setText(Vizsn *aVizsn, char *aText);
 	void Vizsn_setVolume(Vizsn *aVizsn, float aVolume);
 	void Vizsn_setLooping(Vizsn *aVizsn, int aLoop);
+	void Vizsn_setSingleInstance(Vizsn *aVizsn, int aSingleInstance);
 	void Vizsn_setAutoStop(Vizsn *aVizsn, int aAutoStop);
 	void Vizsn_set3dMinMaxDistance(Vizsn *aVizsn, float aMinDistance, float aMaxDistance);
 	void Vizsn_set3dAttenuation(Vizsn *aVizsn, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -692,6 +817,8 @@ extern "C"
 	void Vizsn_setInaudibleBehavior(Vizsn *aVizsn, int aMustTick, int aKill);
 	void Vizsn_setLoopPoint(Vizsn *aVizsn, double aLoopPoint);
 	double Vizsn_getLoopPoint(Vizsn *aVizsn);
+	unsigned int Vizsn_getChannels(Vizsn *aVizsn);
+	float Vizsn_getBaseSamplerate(Vizsn *aVizsn);
 	void Vizsn_setFilter(Vizsn *aVizsn, unsigned int aFilterId, Filter *aFilter);
 	void Vizsn_stop(Vizsn *aVizsn);
 
@@ -699,7 +826,8 @@ extern "C"
 	 * Wav
 	 */
 	void Wav_destroy(Wav *aWav);
-	Wav *Wav_create();
+	Wav *Wav_create(void);
+	Wav *Wav_createEx(int preferFFmpeg /* = false */);
 	int Wav_load(Wav *aWav, const char *aFilename);
 	int Wav_loadMem(Wav *aWav, const unsigned char *aMem, unsigned int aLength);
 	int Wav_loadMemEx(Wav *aWav, const unsigned char *aMem, unsigned int aLength, int aCopy /* = false */, int aTakeOwnership /* = true */);
@@ -714,6 +842,7 @@ extern "C"
 	double Wav_getLength(Wav *aWav);
 	void Wav_setVolume(Wav *aWav, float aVolume);
 	void Wav_setLooping(Wav *aWav, int aLoop);
+	void Wav_setSingleInstance(Wav *aWav, int aSingleInstance);
 	void Wav_setAutoStop(Wav *aWav, int aAutoStop);
 	void Wav_set3dMinMaxDistance(Wav *aWav, float aMinDistance, float aMaxDistance);
 	void Wav_set3dAttenuation(Wav *aWav, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -726,6 +855,8 @@ extern "C"
 	void Wav_setInaudibleBehavior(Wav *aWav, int aMustTick, int aKill);
 	void Wav_setLoopPoint(Wav *aWav, double aLoopPoint);
 	double Wav_getLoopPoint(Wav *aWav);
+	unsigned int Wav_getChannels(Wav *aWav);
+	float Wav_getBaseSamplerate(Wav *aWav);
 	void Wav_setFilter(Wav *aWav, unsigned int aFilterId, Filter *aFilter);
 	void Wav_stop(Wav *aWav);
 
@@ -733,8 +864,8 @@ extern "C"
 	 * WaveShaperFilter
 	 */
 	void WaveShaperFilter_destroy(WaveShaperFilter *aWaveShaperFilter);
+	WaveShaperFilter *WaveShaperFilter_create(void);
 	int WaveShaperFilter_setParams(WaveShaperFilter *aWaveShaperFilter, float aAmount);
-	WaveShaperFilter *WaveShaperFilter_create();
 	int WaveShaperFilter_getParamCount(WaveShaperFilter *aWaveShaperFilter);
 	const char *WaveShaperFilter_getParamName(WaveShaperFilter *aWaveShaperFilter, unsigned int aParamIndex);
 	unsigned int WaveShaperFilter_getParamType(WaveShaperFilter *aWaveShaperFilter, unsigned int aParamIndex);
@@ -745,7 +876,8 @@ extern "C"
 	 * WavStream
 	 */
 	void WavStream_destroy(WavStream *aWavStream);
-	WavStream *WavStream_create();
+	WavStream *WavStream_create(void);
+	WavStream *WavStream_createEx(int preferFFmpeg /* = false */);
 	int WavStream_load(WavStream *aWavStream, const char *aFilename);
 	int WavStream_loadMem(WavStream *aWavStream, const unsigned char *aData, unsigned int aDataLen);
 	int WavStream_loadMemEx(WavStream *aWavStream, const unsigned char *aData, unsigned int aDataLen, int aCopy /* = false */, int aTakeOwnership /* = true */);
@@ -755,6 +887,7 @@ extern "C"
 	double WavStream_getLength(WavStream *aWavStream);
 	void WavStream_setVolume(WavStream *aWavStream, float aVolume);
 	void WavStream_setLooping(WavStream *aWavStream, int aLoop);
+	void WavStream_setSingleInstance(WavStream *aWavStream, int aSingleInstance);
 	void WavStream_setAutoStop(WavStream *aWavStream, int aAutoStop);
 	void WavStream_set3dMinMaxDistance(WavStream *aWavStream, float aMinDistance, float aMaxDistance);
 	void WavStream_set3dAttenuation(WavStream *aWavStream, unsigned int aAttenuationModel, float aAttenuationRolloffFactor);
@@ -767,8 +900,18 @@ extern "C"
 	void WavStream_setInaudibleBehavior(WavStream *aWavStream, int aMustTick, int aKill);
 	void WavStream_setLoopPoint(WavStream *aWavStream, double aLoopPoint);
 	double WavStream_getLoopPoint(WavStream *aWavStream);
+	unsigned int WavStream_getChannels(WavStream *aWavStream);
+	float WavStream_getBaseSamplerate(WavStream *aWavStream);
 	void WavStream_setFilter(WavStream *aWavStream, unsigned int aFilterId, Filter *aFilter);
 	void WavStream_stop(WavStream *aWavStream);
+
+	/*
+	 * Free functions
+	 */
+	void Soloud_setStdoutLogFunction(logFunctionType aCustomStdout, void *aUserdata);
+	void Soloud_setStderrLogFunction(logFunctionType aCustomStderr, void *aUserdata);
+	int Loudness_integratedLoudness(AudioSource *aSource, float *aLoudness);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

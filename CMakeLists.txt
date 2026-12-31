@@ -12,6 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
 option(SOLOUD_TESTS "Build test executables" OFF)
+option(SOLOUD_C_API "Build the C API as a separate shared library (needs BUILD_SHARED_LIBS)" OFF)
 option(SOLOUD_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(SOLOUD_TSAN "Enable ThreadSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(SOLOUD_WITH_SDL3 "Try to find and use the SDL3 library as an audio playback backend" ON)
@@ -28,6 +29,10 @@ endif()
 
 if(SOLOUD_WITH_ASIO AND NOT WIN32)
     message(FATAL_ERROR "SOLOUD_WITH_ASIO is only supported on Windows")
+endif()
+
+if(SOLOUD_C_API AND NOT BUILD_SHARED_LIBS)
+    message(FATAL_ERROR "SOLOUD_C_API needs BUILD_SHARED_LIBS")
 endif()
 
 # set default build type if none specified
@@ -318,23 +323,34 @@ elseif(UNIX)
     endif()
 endif()
 
-# c api shared library (CURRENTLY OUTDATED, SHOULD BE RE-GENERATED!)
-# if(BUILD_SHARED_LIBS)
-#     add_library(soloud_c SHARED src/c_api/soloud_c.cpp)
-#     target_link_libraries(soloud_c PRIVATE soloud)
-#     target_include_directories(soloud_c
-#         PUBLIC
-#             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-#             $<INSTALL_INTERFACE:include>
-#     )
+# c api shared library
+if(SOLOUD_C_API)
+    add_library(soloud_c SHARED src/c_api/soloud_c.cpp)
+    target_link_libraries(soloud_c PRIVATE soloud)
+    target_include_directories(soloud_c
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<INSTALL_INTERFACE:include>
+    )
 
-#     # export definitions for windows dll
-#     if(WIN32)
-#         set_target_properties(soloud_c PROPERTIES
-#             WINDOWS_EXPORT_ALL_SYMBOLS ON
-#         )
-#     endif()
-# endif()
+    # export definitions for windows dll
+    if(WIN32)
+        target_sources(soloud_c PRIVATE src/c_api/soloud.def)
+    endif()
+endif()
+
+# regenerates the c api from the c++ headers (only when asked to: the generated files are checked in)
+add_executable(soloud_codegen EXCLUDE_FROM_ALL src/tools/codegen/main.cpp)
+find_program(CLANG_FORMAT clang-format)
+if(CLANG_FORMAT)
+    set(SOLOUD_CODEGEN_FORMAT COMMAND ${CLANG_FORMAT} -i include/soloud_c.h src/c_api/soloud_c.cpp)
+endif()
+add_custom_target(generate_c_api
+    COMMAND soloud_codegen .
+    ${SOLOUD_CODEGEN_FORMAT}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    VERBATIM
+)
 
 # test executables
 if(SOLOUD_TESTS)
@@ -448,7 +464,7 @@ install(TARGETS soloud
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-if(BUILD_SHARED_LIBS AND TARGET soloud_c)
+if(SOLOUD_C_API)
     install(TARGETS soloud_c
         EXPORT SoLoudTargets
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -495,6 +511,7 @@ message(STATUS "SoLoud configuration:")
 message(STATUS "  Build type: ${CMAKE_BUILD_TYPE}")
 message(STATUS "  Build shared: ${BUILD_SHARED_LIBS}")
 message(STATUS "  Build tests: ${SOLOUD_TESTS}")
+message(STATUS "  Build C API: ${SOLOUD_C_API}")
 message(STATUS "  AddressSanitizer: ${SOLOUD_ASAN}")
 message(STATUS "  ThreadSanitizer: ${SOLOUD_TSAN}")
 message(STATUS "  SDL3 support: ${SOLOUD_WITH_SDL3}")

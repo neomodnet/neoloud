@@ -58,7 +58,6 @@ public:
 	int mLength;
 	unsigned short *mOps;
 
-public:
 	Ay();
 	~Ay();
 	result load(const char *aFilename);

@@ -3,6 +3,8 @@ EXPORTS
 	Soloud_create
 	Soloud_init
 	Soloud_initEx
+	Soloud_pause
+	Soloud_resume
 	Soloud_deinit
 	Soloud_getVersion
 	Soloud_getErrorString
@@ -11,6 +13,15 @@ EXPORTS
 	Soloud_getBackendChannels
 	Soloud_getBackendSamplerate
 	Soloud_getBackendBufferSize
+	Soloud_enumerateDevices
+	Soloud_enumerateDevicesEx
+	Soloud_getCurrentDevice
+	Soloud_setDevice
+	Soloud_getDeviceLatency
+	Soloud_getDeviceLatencyEx
+	Soloud_getBufferSizeLimits
+	Soloud_openDeviceControlPanel
+	Soloud_isDeviceLost
 	Soloud_setSpeakerPosition
 	Soloud_getSpeakerPosition
 	Soloud_play
@@ -44,6 +55,8 @@ EXPORTS
 	Soloud_getVoiceCount
 	Soloud_isValidVoiceHandle
 	Soloud_getRelativePlaySpeed
+	Soloud_getTempo
+	Soloud_getPitchShift
 	Soloud_getPostClipScaler
 	Soloud_getMainResampler
 	Soloud_getGlobalVolume
@@ -62,6 +75,8 @@ EXPORTS
 	Soloud_setPause
 	Soloud_setPauseAll
 	Soloud_setRelativePlaySpeed
+	Soloud_setTempo
+	Soloud_setPitchShift
 	Soloud_setProtectVoice
 	Soloud_setSamplerate
 	Soloud_setPan
@@ -72,11 +87,13 @@ EXPORTS
 	Soloud_fadeVolume
 	Soloud_fadePan
 	Soloud_fadeRelativePlaySpeed
+	Soloud_fadeTempo
 	Soloud_fadeGlobalVolume
 	Soloud_schedulePause
 	Soloud_scheduleStop
 	Soloud_oscillateVolume
 	Soloud_oscillatePan
+	Soloud_oscillateTempo
 	Soloud_oscillateRelativePlaySpeed
 	Soloud_oscillateGlobalVolume
 	Soloud_setGlobalFilter
@@ -108,11 +125,17 @@ EXPORTS
 	Soloud_set3dSourceAttenuation
 	Soloud_set3dSourceDopplerFactor
 	Soloud_mix
-	Soloud_mixSigned16
+	Soloud_mixEx
+	Soloud_mixPlanar
+	Soloud_mixPlanarEx
 	Ay_destroy
 	Ay_create
+	Ay_load
+	Ay_loadFile
+	Ay_loadMem
 	Ay_setVolume
 	Ay_setLooping
+	Ay_setSingleInstance
 	Ay_setAutoStop
 	Ay_set3dMinMaxDistance
 	Ay_set3dAttenuation
@@ -125,23 +148,25 @@ EXPORTS
 	Ay_setInaudibleBehavior
 	Ay_setLoopPoint
 	Ay_getLoopPoint
+	Ay_getChannels
+	Ay_getBaseSamplerate
 	Ay_setFilter
 	Ay_stop
 	BassboostFilter_destroy
+	BassboostFilter_create
 	BassboostFilter_getParamCount
 	BassboostFilter_getParamName
 	BassboostFilter_getParamType
 	BassboostFilter_getParamMax
 	BassboostFilter_getParamMin
 	BassboostFilter_setParams
-	BassboostFilter_create
 	BiquadResonantFilter_destroy
+	BiquadResonantFilter_create
 	BiquadResonantFilter_getParamCount
 	BiquadResonantFilter_getParamName
 	BiquadResonantFilter_getParamType
 	BiquadResonantFilter_getParamMax
 	BiquadResonantFilter_getParamMin
-	BiquadResonantFilter_create
 	BiquadResonantFilter_setParams
 	Bus_destroy
 	Bus_create
@@ -165,6 +190,7 @@ EXPORTS
 	Bus_setResampler
 	Bus_setVolume
 	Bus_setLooping
+	Bus_setSingleInstance
 	Bus_setAutoStop
 	Bus_set3dMinMaxDistance
 	Bus_set3dAttenuation
@@ -177,6 +203,8 @@ EXPORTS
 	Bus_setInaudibleBehavior
 	Bus_setLoopPoint
 	Bus_getLoopPoint
+	Bus_getChannels
+	Bus_getBaseSamplerate
 	Bus_stop
 	DCRemovalFilter_destroy
 	DCRemovalFilter_create
@@ -187,15 +215,32 @@ EXPORTS
 	DCRemovalFilter_getParamType
 	DCRemovalFilter_getParamMax
 	DCRemovalFilter_getParamMin
+	DuckFilter_destroy
+	DuckFilter_create
+	DuckFilter_getParamCount
+	DuckFilter_getParamName
+	DuckFilter_getParamType
+	DuckFilter_getParamMax
+	DuckFilter_getParamMin
+	DuckFilter_setParams
+	DuckFilter_setParamsEx
 	EchoFilter_destroy
+	EchoFilter_create
 	EchoFilter_getParamCount
 	EchoFilter_getParamName
 	EchoFilter_getParamType
 	EchoFilter_getParamMax
 	EchoFilter_getParamMin
-	EchoFilter_create
 	EchoFilter_setParams
 	EchoFilter_setParamsEx
+	EqFilter_destroy
+	EqFilter_create
+	EqFilter_getParamCount
+	EqFilter_getParamName
+	EqFilter_getParamType
+	EqFilter_getParamMax
+	EqFilter_getParamMin
+	EqFilter_setParam
 	FFTFilter_destroy
 	FFTFilter_create
 	FFTFilter_getParamCount
@@ -204,28 +249,28 @@ EXPORTS
 	FFTFilter_getParamMax
 	FFTFilter_getParamMin
 	FlangerFilter_destroy
+	FlangerFilter_create
 	FlangerFilter_getParamCount
 	FlangerFilter_getParamName
 	FlangerFilter_getParamType
 	FlangerFilter_getParamMax
 	FlangerFilter_getParamMin
-	FlangerFilter_create
 	FlangerFilter_setParams
 	FreeverbFilter_destroy
+	FreeverbFilter_create
 	FreeverbFilter_getParamCount
 	FreeverbFilter_getParamName
 	FreeverbFilter_getParamType
 	FreeverbFilter_getParamMax
 	FreeverbFilter_getParamMin
-	FreeverbFilter_create
 	FreeverbFilter_setParams
 	LofiFilter_destroy
+	LofiFilter_create
 	LofiFilter_getParamCount
 	LofiFilter_getParamName
 	LofiFilter_getParamType
 	LofiFilter_getParamMax
 	LofiFilter_getParamMin
-	LofiFilter_create
 	LofiFilter_setParams
 	Monotone_destroy
 	Monotone_create
@@ -237,6 +282,7 @@ EXPORTS
 	Monotone_loadFile
 	Monotone_setVolume
 	Monotone_setLooping
+	Monotone_setSingleInstance
 	Monotone_setAutoStop
 	Monotone_set3dMinMaxDistance
 	Monotone_set3dAttenuation
@@ -249,6 +295,8 @@ EXPORTS
 	Monotone_setInaudibleBehavior
 	Monotone_setLoopPoint
 	Monotone_getLoopPoint
+	Monotone_getChannels
+	Monotone_getBaseSamplerate
 	Monotone_setFilter
 	Monotone_stop
 	Noise_destroy
@@ -257,6 +305,7 @@ EXPORTS
 	Noise_setType
 	Noise_setVolume
 	Noise_setLooping
+	Noise_setSingleInstance
 	Noise_setAutoStop
 	Noise_set3dMinMaxDistance
 	Noise_set3dAttenuation
@@ -269,6 +318,8 @@ EXPORTS
 	Noise_setInaudibleBehavior
 	Noise_setLoopPoint
 	Noise_getLoopPoint
+	Noise_getChannels
+	Noise_getBaseSamplerate
 	Noise_setFilter
 	Noise_stop
 	Openmpt_destroy
@@ -279,6 +330,7 @@ EXPORTS
 	Openmpt_loadFile
 	Openmpt_setVolume
 	Openmpt_setLooping
+	Openmpt_setSingleInstance
 	Openmpt_setAutoStop
 	Openmpt_set3dMinMaxDistance
 	Openmpt_set3dAttenuation
@@ -291,6 +343,8 @@ EXPORTS
 	Openmpt_setInaudibleBehavior
 	Openmpt_setLoopPoint
 	Openmpt_getLoopPoint
+	Openmpt_getChannels
+	Openmpt_getBaseSamplerate
 	Openmpt_setFilter
 	Openmpt_stop
 	Queue_destroy
@@ -303,6 +357,7 @@ EXPORTS
 	Queue_setParamsEx
 	Queue_setVolume
 	Queue_setLooping
+	Queue_setSingleInstance
 	Queue_setAutoStop
 	Queue_set3dMinMaxDistance
 	Queue_set3dAttenuation
@@ -315,16 +370,18 @@ EXPORTS
 	Queue_setInaudibleBehavior
 	Queue_setLoopPoint
 	Queue_getLoopPoint
+	Queue_getChannels
+	Queue_getBaseSamplerate
 	Queue_setFilter
 	Queue_stop
 	RobotizeFilter_destroy
+	RobotizeFilter_create
 	RobotizeFilter_getParamCount
 	RobotizeFilter_getParamName
 	RobotizeFilter_getParamType
 	RobotizeFilter_getParamMax
 	RobotizeFilter_getParamMin
 	RobotizeFilter_setParams
-	RobotizeFilter_create
 	Sfxr_destroy
 	Sfxr_create
 	Sfxr_resetParams
@@ -335,6 +392,7 @@ EXPORTS
 	Sfxr_loadPreset
 	Sfxr_setVolume
 	Sfxr_setLooping
+	Sfxr_setSingleInstance
 	Sfxr_setAutoStop
 	Sfxr_set3dMinMaxDistance
 	Sfxr_set3dAttenuation
@@ -347,6 +405,8 @@ EXPORTS
 	Sfxr_setInaudibleBehavior
 	Sfxr_setLoopPoint
 	Sfxr_getLoopPoint
+	Sfxr_getChannels
+	Sfxr_getBaseSamplerate
 	Sfxr_setFilter
 	Sfxr_stop
 	Speech_destroy
@@ -356,6 +416,7 @@ EXPORTS
 	Speech_setParamsEx
 	Speech_setVolume
 	Speech_setLooping
+	Speech_setSingleInstance
 	Speech_setAutoStop
 	Speech_set3dMinMaxDistance
 	Speech_set3dAttenuation
@@ -368,6 +429,8 @@ EXPORTS
 	Speech_setInaudibleBehavior
 	Speech_setLoopPoint
 	Speech_getLoopPoint
+	Speech_getChannels
+	Speech_getBaseSamplerate
 	Speech_setFilter
 	Speech_stop
 	TedSid_destroy
@@ -378,6 +441,7 @@ EXPORTS
 	TedSid_loadFile
 	TedSid_setVolume
 	TedSid_setLooping
+	TedSid_setSingleInstance
 	TedSid_setAutoStop
 	TedSid_set3dMinMaxDistance
 	TedSid_set3dAttenuation
@@ -390,6 +454,8 @@ EXPORTS
 	TedSid_setInaudibleBehavior
 	TedSid_setLoopPoint
 	TedSid_getLoopPoint
+	TedSid_getChannels
+	TedSid_getBaseSamplerate
 	TedSid_setFilter
 	TedSid_stop
 	Vic_destroy
@@ -400,6 +466,7 @@ EXPORTS
 	Vic_getRegister
 	Vic_setVolume
 	Vic_setLooping
+	Vic_setSingleInstance
 	Vic_setAutoStop
 	Vic_set3dMinMaxDistance
 	Vic_set3dAttenuation
@@ -412,6 +479,8 @@ EXPORTS
 	Vic_setInaudibleBehavior
 	Vic_setLoopPoint
 	Vic_getLoopPoint
+	Vic_getChannels
+	Vic_getBaseSamplerate
 	Vic_setFilter
 	Vic_stop
 	Vizsn_destroy
@@ -419,6 +488,7 @@ EXPORTS
 	Vizsn_setText
 	Vizsn_setVolume
 	Vizsn_setLooping
+	Vizsn_setSingleInstance
 	Vizsn_setAutoStop
 	Vizsn_set3dMinMaxDistance
 	Vizsn_set3dAttenuation
@@ -431,10 +501,13 @@ EXPORTS
 	Vizsn_setInaudibleBehavior
 	Vizsn_setLoopPoint
 	Vizsn_getLoopPoint
+	Vizsn_getChannels
+	Vizsn_getBaseSamplerate
 	Vizsn_setFilter
 	Vizsn_stop
 	Wav_destroy
 	Wav_create
+	Wav_createEx
 	Wav_load
 	Wav_loadMem
 	Wav_loadMemEx
@@ -448,6 +521,7 @@ EXPORTS
 	Wav_getLength
 	Wav_setVolume
 	Wav_setLooping
+	Wav_setSingleInstance
 	Wav_setAutoStop
 	Wav_set3dMinMaxDistance
 	Wav_set3dAttenuation
@@ -460,11 +534,13 @@ EXPORTS
 	Wav_setInaudibleBehavior
 	Wav_setLoopPoint
 	Wav_getLoopPoint
+	Wav_getChannels
+	Wav_getBaseSamplerate
 	Wav_setFilter
 	Wav_stop
 	WaveShaperFilter_destroy
-	WaveShaperFilter_setParams
 	WaveShaperFilter_create
+	WaveShaperFilter_setParams
 	WaveShaperFilter_getParamCount
 	WaveShaperFilter_getParamName
 	WaveShaperFilter_getParamType
@@ -472,6 +548,7 @@ EXPORTS
 	WaveShaperFilter_getParamMin
 	WavStream_destroy
 	WavStream_create
+	WavStream_createEx
 	WavStream_load
 	WavStream_loadMem
 	WavStream_loadMemEx
@@ -481,6 +558,7 @@ EXPORTS
 	WavStream_getLength
 	WavStream_setVolume
 	WavStream_setLooping
+	WavStream_setSingleInstance
 	WavStream_setAutoStop
 	WavStream_set3dMinMaxDistance
 	WavStream_set3dAttenuation
@@ -493,5 +571,10 @@ EXPORTS
 	WavStream_setInaudibleBehavior
 	WavStream_setLoopPoint
 	WavStream_getLoopPoint
+	WavStream_getChannels
+	WavStream_getBaseSamplerate
 	WavStream_setFilter
 	WavStream_stop
+	Soloud_setStdoutLogFunction
+	Soloud_setStderrLogFunction
+	Loudness_integratedLoudness

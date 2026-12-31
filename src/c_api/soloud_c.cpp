@@ -29,34 +29,39 @@ freely, subject to the following restrictions:
 
 /* SoLoud C-Api Code Generator (c)2013-2020 Jari Komppa http://iki.fi/sol/ */
 
-#include "../include/soloud.h"
-#include "../include/soloud_audiosource.h"
-#include "../include/soloud_ay.h"
-#include "../include/soloud_bassboostfilter.h"
-#include "../include/soloud_biquadresonantfilter.h"
-#include "../include/soloud_bus.h"
-#include "../include/soloud_dcremovalfilter.h"
-#include "../include/soloud_echofilter.h"
-#include "../include/soloud_fader.h"
-#include "../include/soloud_fft.h"
-#include "../include/soloud_fftfilter.h"
-#include "../include/soloud_filter.h"
-#include "../include/soloud_flangerfilter.h"
-#include "../include/soloud_freeverbfilter.h"
-#include "../include/soloud_lofifilter.h"
-#include "../include/soloud_monotone.h"
-#include "../include/soloud_noise.h"
-#include "../include/soloud_openmpt.h"
-#include "../include/soloud_queue.h"
-#include "../include/soloud_robotizefilter.h"
-#include "../include/soloud_sfxr.h"
-#include "../include/soloud_speech.h"
-#include "../include/soloud_tedsid.h"
-#include "../include/soloud_vic.h"
-#include "../include/soloud_vizsn.h"
-#include "../include/soloud_wav.h"
-#include "../include/soloud_waveshaperfilter.h"
-#include "../include/soloud_wavstream.h"
+#include "soloud.h"
+#include "soloud_audiosource.h"
+#include "soloud_ay.h"
+#include "soloud_bassboostfilter.h"
+#include "soloud_biquadresonantfilter.h"
+#include "soloud_bus.h"
+#include "soloud_config.h"
+#include "soloud_dcremovalfilter.h"
+#include "soloud_duckfilter.h"
+#include "soloud_echofilter.h"
+#include "soloud_eqfilter.h"
+#include "soloud_error.h"
+#include "soloud_fader.h"
+#include "soloud_fftfilter.h"
+#include "soloud_filter.h"
+#include "soloud_flangerfilter.h"
+#include "soloud_freeverbfilter.h"
+#include "soloud_ll_mixing.h"
+#include "soloud_lofifilter.h"
+#include "soloud_loudness.h"
+#include "soloud_monotone.h"
+#include "soloud_noise.h"
+#include "soloud_openmpt.h"
+#include "soloud_queue.h"
+#include "soloud_robotizefilter.h"
+#include "soloud_sfxr.h"
+#include "soloud_speech.h"
+#include "soloud_tedsid.h"
+#include "soloud_vic.h"
+#include "soloud_vizsn.h"
+#include "soloud_wav.h"
+#include "soloud_waveshaperfilter.h"
+#include "soloud_wavstream.h"
 
 using namespace SoLoud;
 
@@ -79,10 +84,23 @@ extern "C"
 		return cl->init();
 	}
 
-	int Soloud_initEx(void *aClassPtr, unsigned int aFlags, unsigned int aBackend, unsigned int aSamplerate, unsigned int aBufferSize, unsigned int aChannels)
+	int Soloud_initEx(void *aClassPtr, unsigned int aFlags, unsigned int aBackend, unsigned int aSamplerate, unsigned int aBufferSize, unsigned int aChannels,
+	                  const char *aDeviceIdentifier)
 	{
 		Soloud *cl = (Soloud *)aClassPtr;
-		return cl->init(aFlags, aBackend, aSamplerate, aBufferSize, aChannels);
+		return cl->init(aFlags, aBackend, aSamplerate, aBufferSize, aChannels, aDeviceIdentifier);
+	}
+
+	int Soloud_pause(void *aClassPtr)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->pause();
+	}
+
+	int Soloud_resume(void *aClassPtr)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->resume();
 	}
 
 	void Soloud_deinit(void *aClassPtr)
@@ -131,6 +149,60 @@ extern "C"
 	{
 		Soloud *cl = (Soloud *)aClassPtr;
 		return cl->getBackendBufferSize();
+	}
+
+	int Soloud_enumerateDevices(void *aClassPtr, DeviceInfo **ppDevices, unsigned int *pDeviceCount)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->enumerateDevices(ppDevices, pDeviceCount);
+	}
+
+	int Soloud_enumerateDevicesEx(void *aClassPtr, DeviceInfo **ppDevices, unsigned int *pDeviceCount, unsigned int aBackend)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->enumerateDevices(ppDevices, pDeviceCount, aBackend);
+	}
+
+	int Soloud_getCurrentDevice(void *aClassPtr, DeviceInfo *pDeviceInfo)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->getCurrentDevice(pDeviceInfo);
+	}
+
+	int Soloud_setDevice(void *aClassPtr, const char *deviceIdentifier)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->setDevice(deviceIdentifier);
+	}
+
+	int Soloud_getDeviceLatency(void *aClassPtr, unsigned int *pLatencyFrames)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->getDeviceLatency(pLatencyFrames);
+	}
+
+	int Soloud_getDeviceLatencyEx(void *aClassPtr, unsigned int *pLatencyFrames, unsigned int *pCallbackFrames)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->getDeviceLatency(pLatencyFrames, pCallbackFrames);
+	}
+
+	int Soloud_getBufferSizeLimits(void *aClassPtr, unsigned int *pMinSize, unsigned int *pMaxSize, unsigned int *pPreferredSize, int *pGranularity)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->getBufferSizeLimits(pMinSize, pMaxSize, pPreferredSize, pGranularity);
+	}
+
+	int Soloud_openDeviceControlPanel(void *aClassPtr)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->openDeviceControlPanel();
+	}
+
+	int Soloud_isDeviceLost(void *aClassPtr)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->isDeviceLost();
 	}
 
 	int Soloud_setSpeakerPosition(void *aClassPtr, unsigned int aChannel, float aX, float aY, float aZ)
@@ -334,6 +406,18 @@ extern "C"
 		return cl->getRelativePlaySpeed(aVoiceHandle);
 	}
 
+	float Soloud_getTempo(void *aClassPtr, unsigned int aVoiceHandle)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->getTempo(aVoiceHandle);
+	}
+
+	float Soloud_getPitchShift(void *aClassPtr, unsigned int aVoiceHandle)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->getPitchShift(aVoiceHandle);
+	}
+
 	float Soloud_getPostClipScaler(void *aClassPtr)
 	{
 		Soloud *cl = (Soloud *)aClassPtr;
@@ -442,6 +526,18 @@ extern "C"
 		return cl->setRelativePlaySpeed(aVoiceHandle, aSpeed);
 	}
 
+	int Soloud_setTempo(void *aClassPtr, unsigned int aVoiceHandle, float aTempo)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->setTempo(aVoiceHandle, aTempo);
+	}
+
+	int Soloud_setPitchShift(void *aClassPtr, unsigned int aVoiceHandle, float aFactor)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		return cl->setPitchShift(aVoiceHandle, aFactor);
+	}
+
 	void Soloud_setProtectVoice(void *aClassPtr, unsigned int aVoiceHandle, int aProtect)
 	{
 		Soloud *cl = (Soloud *)aClassPtr;
@@ -502,6 +598,12 @@ extern "C"
 		cl->fadeRelativePlaySpeed(aVoiceHandle, aTo, aTime);
 	}
 
+	void Soloud_fadeTempo(void *aClassPtr, unsigned int aVoiceHandle, float aTo, double aTime)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		cl->fadeTempo(aVoiceHandle, aTo, aTime);
+	}
+
 	void Soloud_fadeGlobalVolume(void *aClassPtr, float aTo, double aTime)
 	{
 		Soloud *cl = (Soloud *)aClassPtr;
@@ -530,6 +632,12 @@ extern "C"
 	{
 		Soloud *cl = (Soloud *)aClassPtr;
 		cl->oscillatePan(aVoiceHandle, aFrom, aTo, aTime);
+	}
+
+	void Soloud_oscillateTempo(void *aClassPtr, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		cl->oscillateTempo(aVoiceHandle, aFrom, aTo, aTime);
 	}
 
 	void Soloud_oscillateRelativePlaySpeed(void *aClassPtr, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime)
@@ -715,16 +823,28 @@ extern "C"
 		cl->set3dSourceDopplerFactor(aVoiceHandle, aDopplerFactor);
 	}
 
-	void Soloud_mix(void *aClassPtr, float *aBuffer, unsigned int aSamples)
+	void Soloud_mix(void *aClassPtr, void *aBuffer, unsigned int aSamples)
 	{
 		Soloud *cl = (Soloud *)aClassPtr;
 		cl->mix(aBuffer, aSamples);
 	}
 
-	void Soloud_mixSigned16(void *aClassPtr, short *aBuffer, unsigned int aSamples)
+	void Soloud_mixEx(void *aClassPtr, void *aBuffer, unsigned int aSamples, unsigned int aFormat)
 	{
 		Soloud *cl = (Soloud *)aClassPtr;
-		cl->mix(aBuffer, aSamples, detail::SAMPLE_SIGNED16);
+		cl->mix(aBuffer, aSamples, (mixing::SAMPLE_FORMAT)aFormat);
+	}
+
+	void Soloud_mixPlanar(void *aClassPtr, void *const *aBuffers, unsigned int aSamples)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		cl->mixPlanar(aBuffers, aSamples);
+	}
+
+	void Soloud_mixPlanarEx(void *aClassPtr, void *const *aBuffers, unsigned int aSamples, unsigned int aFormat)
+	{
+		Soloud *cl = (Soloud *)aClassPtr;
+		cl->mixPlanar(aBuffers, aSamples, (mixing::SAMPLE_FORMAT)aFormat);
 	}
 
 	void Ay_destroy(void *aClassPtr)
@@ -737,6 +857,24 @@ extern "C"
 		return (void *)new Ay;
 	}
 
+	int Ay_load(void *aClassPtr, const char *aFilename)
+	{
+		Ay *cl = (Ay *)aClassPtr;
+		return cl->load(aFilename);
+	}
+
+	int Ay_loadFile(void *aClassPtr, File *aFile)
+	{
+		Ay *cl = (Ay *)aClassPtr;
+		return cl->loadFile(aFile);
+	}
+
+	int Ay_loadMem(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy, int aTakeOwnership)
+	{
+		Ay *cl = (Ay *)aClassPtr;
+		return cl->loadMem(aMem, aLength, !!aCopy, !!aTakeOwnership);
+	}
+
 	void Ay_setVolume(void *aClassPtr, float aVolume)
 	{
 		Ay *cl = (Ay *)aClassPtr;
@@ -747,6 +885,12 @@ extern "C"
 	{
 		Ay *cl = (Ay *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Ay_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Ay *cl = (Ay *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Ay_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -821,6 +965,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Ay_getChannels(void *aClassPtr)
+	{
+		Ay *cl = (Ay *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Ay_getBaseSamplerate(void *aClassPtr)
+	{
+		Ay *cl = (Ay *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Ay_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Ay *cl = (Ay *)aClassPtr;
@@ -836,6 +992,11 @@ extern "C"
 	void BassboostFilter_destroy(void *aClassPtr)
 	{
 		delete (BassboostFilter *)aClassPtr;
+	}
+
+	void *BassboostFilter_create()
+	{
+		return (void *)new BassboostFilter;
 	}
 
 	int BassboostFilter_getParamCount(void *aClassPtr)
@@ -874,14 +1035,14 @@ extern "C"
 		return cl->setParams(aBoost);
 	}
 
-	void *BassboostFilter_create()
-	{
-		return (void *)new BassboostFilter;
-	}
-
 	void BiquadResonantFilter_destroy(void *aClassPtr)
 	{
 		delete (BiquadResonantFilter *)aClassPtr;
+	}
+
+	void *BiquadResonantFilter_create()
+	{
+		return (void *)new BiquadResonantFilter;
 	}
 
 	int BiquadResonantFilter_getParamCount(void *aClassPtr)
@@ -912,11 +1073,6 @@ extern "C"
 	{
 		BiquadResonantFilter *cl = (BiquadResonantFilter *)aClassPtr;
 		return cl->getParamMin(aParamIndex);
-	}
-
-	void *BiquadResonantFilter_create()
-	{
-		return (void *)new BiquadResonantFilter;
 	}
 
 	int BiquadResonantFilter_setParams(void *aClassPtr, int aType, float aFrequency, float aResonance)
@@ -1057,6 +1213,12 @@ extern "C"
 		cl->setLooping(!!aLoop);
 	}
 
+	void Bus_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Bus *cl = (Bus *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
+	}
+
 	void Bus_setAutoStop(void *aClassPtr, int aAutoStop)
 	{
 		Bus *cl = (Bus *)aClassPtr;
@@ -1129,6 +1291,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Bus_getChannels(void *aClassPtr)
+	{
+		Bus *cl = (Bus *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Bus_getBaseSamplerate(void *aClassPtr)
+	{
+		Bus *cl = (Bus *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Bus_stop(void *aClassPtr)
 	{
 		Bus *cl = (Bus *)aClassPtr;
@@ -1187,9 +1361,66 @@ extern "C"
 		return cl->getParamMin(aParamIndex);
 	}
 
+	void DuckFilter_destroy(void *aClassPtr)
+	{
+		delete (DuckFilter *)aClassPtr;
+	}
+
+	void *DuckFilter_create()
+	{
+		return (void *)new DuckFilter;
+	}
+
+	int DuckFilter_getParamCount(void *aClassPtr)
+	{
+		DuckFilter *cl = (DuckFilter *)aClassPtr;
+		return cl->getParamCount();
+	}
+
+	const char *DuckFilter_getParamName(void *aClassPtr, unsigned int aParamIndex)
+	{
+		DuckFilter *cl = (DuckFilter *)aClassPtr;
+		return cl->getParamName(aParamIndex);
+	}
+
+	unsigned int DuckFilter_getParamType(void *aClassPtr, unsigned int aParamIndex)
+	{
+		DuckFilter *cl = (DuckFilter *)aClassPtr;
+		return cl->getParamType(aParamIndex);
+	}
+
+	float DuckFilter_getParamMax(void *aClassPtr, unsigned int aParamIndex)
+	{
+		DuckFilter *cl = (DuckFilter *)aClassPtr;
+		return cl->getParamMax(aParamIndex);
+	}
+
+	float DuckFilter_getParamMin(void *aClassPtr, unsigned int aParamIndex)
+	{
+		DuckFilter *cl = (DuckFilter *)aClassPtr;
+		return cl->getParamMin(aParamIndex);
+	}
+
+	int DuckFilter_setParams(void *aClassPtr, Soloud *aSoloud, unsigned int aListenTo)
+	{
+		DuckFilter *cl = (DuckFilter *)aClassPtr;
+		return cl->setParams(aSoloud, aListenTo);
+	}
+
+	int DuckFilter_setParamsEx(void *aClassPtr, Soloud *aSoloud, unsigned int aListenTo, float aOnRamp, float aOffRamp, float aLevel)
+	{
+		DuckFilter *cl = (DuckFilter *)aClassPtr;
+		return cl->setParams(aSoloud, aListenTo, aOnRamp, aOffRamp, aLevel);
+	}
+
 	void EchoFilter_destroy(void *aClassPtr)
 	{
 		delete (EchoFilter *)aClassPtr;
+	}
+
+	void *EchoFilter_create()
+	{
+		return (void *)new EchoFilter;
 	}
 
 	int EchoFilter_getParamCount(void *aClassPtr)
@@ -1222,11 +1453,6 @@ extern "C"
 		return cl->getParamMin(aParamIndex);
 	}
 
-	void *EchoFilter_create()
-	{
-		return (void *)new EchoFilter;
-	}
-
 	int EchoFilter_setParams(void *aClassPtr, float aDelay)
 	{
 		EchoFilter *cl = (EchoFilter *)aClassPtr;
@@ -1237,6 +1463,52 @@ extern "C"
 	{
 		EchoFilter *cl = (EchoFilter *)aClassPtr;
 		return cl->setParams(aDelay, aDecay, aFilter);
+	}
+
+	void EqFilter_destroy(void *aClassPtr)
+	{
+		delete (EqFilter *)aClassPtr;
+	}
+
+	void *EqFilter_create()
+	{
+		return (void *)new EqFilter;
+	}
+
+	int EqFilter_getParamCount(void *aClassPtr)
+	{
+		EqFilter *cl = (EqFilter *)aClassPtr;
+		return cl->getParamCount();
+	}
+
+	const char *EqFilter_getParamName(void *aClassPtr, unsigned int aParamIndex)
+	{
+		EqFilter *cl = (EqFilter *)aClassPtr;
+		return cl->getParamName(aParamIndex);
+	}
+
+	unsigned int EqFilter_getParamType(void *aClassPtr, unsigned int aParamIndex)
+	{
+		EqFilter *cl = (EqFilter *)aClassPtr;
+		return cl->getParamType(aParamIndex);
+	}
+
+	float EqFilter_getParamMax(void *aClassPtr, unsigned int aParamIndex)
+	{
+		EqFilter *cl = (EqFilter *)aClassPtr;
+		return cl->getParamMax(aParamIndex);
+	}
+
+	float EqFilter_getParamMin(void *aClassPtr, unsigned int aParamIndex)
+	{
+		EqFilter *cl = (EqFilter *)aClassPtr;
+		return cl->getParamMin(aParamIndex);
+	}
+
+	int EqFilter_setParam(void *aClassPtr, unsigned int aBand, float aVolume)
+	{
+		EqFilter *cl = (EqFilter *)aClassPtr;
+		return cl->setParam(aBand, aVolume);
 	}
 
 	void FFTFilter_destroy(void *aClassPtr)
@@ -1284,6 +1556,11 @@ extern "C"
 		delete (FlangerFilter *)aClassPtr;
 	}
 
+	void *FlangerFilter_create()
+	{
+		return (void *)new FlangerFilter;
+	}
+
 	int FlangerFilter_getParamCount(void *aClassPtr)
 	{
 		FlangerFilter *cl = (FlangerFilter *)aClassPtr;
@@ -1314,11 +1591,6 @@ extern "C"
 		return cl->getParamMin(aParamIndex);
 	}
 
-	void *FlangerFilter_create()
-	{
-		return (void *)new FlangerFilter;
-	}
-
 	int FlangerFilter_setParams(void *aClassPtr, float aDelay, float aFreq)
 	{
 		FlangerFilter *cl = (FlangerFilter *)aClassPtr;
@@ -1328,6 +1600,11 @@ extern "C"
 	void FreeverbFilter_destroy(void *aClassPtr)
 	{
 		delete (FreeverbFilter *)aClassPtr;
+	}
+
+	void *FreeverbFilter_create()
+	{
+		return (void *)new FreeverbFilter;
 	}
 
 	int FreeverbFilter_getParamCount(void *aClassPtr)
@@ -1360,11 +1637,6 @@ extern "C"
 		return cl->getParamMin(aParamIndex);
 	}
 
-	void *FreeverbFilter_create()
-	{
-		return (void *)new FreeverbFilter;
-	}
-
 	int FreeverbFilter_setParams(void *aClassPtr, float aMode, float aRoomSize, float aDamp, float aWidth)
 	{
 		FreeverbFilter *cl = (FreeverbFilter *)aClassPtr;
@@ -1374,6 +1646,11 @@ extern "C"
 	void LofiFilter_destroy(void *aClassPtr)
 	{
 		delete (LofiFilter *)aClassPtr;
+	}
+
+	void *LofiFilter_create()
+	{
+		return (void *)new LofiFilter;
 	}
 
 	int LofiFilter_getParamCount(void *aClassPtr)
@@ -1404,11 +1681,6 @@ extern "C"
 	{
 		LofiFilter *cl = (LofiFilter *)aClassPtr;
 		return cl->getParamMin(aParamIndex);
-	}
-
-	void *LofiFilter_create()
-	{
-		return (void *)new LofiFilter;
 	}
 
 	int LofiFilter_setParams(void *aClassPtr, float aSampleRate, float aBitdepth)
@@ -1473,6 +1745,12 @@ extern "C"
 	{
 		Monotone *cl = (Monotone *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Monotone_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Monotone *cl = (Monotone *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Monotone_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -1547,6 +1825,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Monotone_getChannels(void *aClassPtr)
+	{
+		Monotone *cl = (Monotone *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Monotone_getBaseSamplerate(void *aClassPtr)
+	{
+		Monotone *cl = (Monotone *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Monotone_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Monotone *cl = (Monotone *)aClassPtr;
@@ -1592,6 +1882,12 @@ extern "C"
 	{
 		Noise *cl = (Noise *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Noise_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Noise *cl = (Noise *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Noise_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -1666,6 +1962,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Noise_getChannels(void *aClassPtr)
+	{
+		Noise *cl = (Noise *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Noise_getBaseSamplerate(void *aClassPtr)
+	{
+		Noise *cl = (Noise *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Noise_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Noise *cl = (Noise *)aClassPtr;
@@ -1722,6 +2030,12 @@ extern "C"
 	{
 		Openmpt *cl = (Openmpt *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Openmpt_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Openmpt *cl = (Openmpt *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Openmpt_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -1796,6 +2110,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Openmpt_getChannels(void *aClassPtr)
+	{
+		Openmpt *cl = (Openmpt *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Openmpt_getBaseSamplerate(void *aClassPtr)
+	{
+		Openmpt *cl = (Openmpt *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Openmpt_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Openmpt *cl = (Openmpt *)aClassPtr;
@@ -1864,6 +2190,12 @@ extern "C"
 	{
 		Queue *cl = (Queue *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Queue_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Queue *cl = (Queue *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Queue_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -1938,6 +2270,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Queue_getChannels(void *aClassPtr)
+	{
+		Queue *cl = (Queue *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Queue_getBaseSamplerate(void *aClassPtr)
+	{
+		Queue *cl = (Queue *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Queue_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Queue *cl = (Queue *)aClassPtr;
@@ -1953,6 +2297,11 @@ extern "C"
 	void RobotizeFilter_destroy(void *aClassPtr)
 	{
 		delete (RobotizeFilter *)aClassPtr;
+	}
+
+	void *RobotizeFilter_create()
+	{
+		return (void *)new RobotizeFilter;
 	}
 
 	int RobotizeFilter_getParamCount(void *aClassPtr)
@@ -1989,11 +2338,6 @@ extern "C"
 	{
 		RobotizeFilter *cl = (RobotizeFilter *)aClassPtr;
 		cl->setParams(aFreq, aWaveform);
-	}
-
-	void *RobotizeFilter_create()
-	{
-		return (void *)new RobotizeFilter;
 	}
 
 	void Sfxr_destroy(void *aClassPtr)
@@ -2052,6 +2396,12 @@ extern "C"
 	{
 		Sfxr *cl = (Sfxr *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Sfxr_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Sfxr *cl = (Sfxr *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Sfxr_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -2126,6 +2476,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Sfxr_getChannels(void *aClassPtr)
+	{
+		Sfxr *cl = (Sfxr *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Sfxr_getBaseSamplerate(void *aClassPtr)
+	{
+		Sfxr *cl = (Sfxr *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Sfxr_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Sfxr *cl = (Sfxr *)aClassPtr;
@@ -2176,6 +2538,12 @@ extern "C"
 	{
 		Speech *cl = (Speech *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Speech_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Speech *cl = (Speech *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Speech_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -2250,6 +2618,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Speech_getChannels(void *aClassPtr)
+	{
+		Speech *cl = (Speech *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Speech_getBaseSamplerate(void *aClassPtr)
+	{
+		Speech *cl = (Speech *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Speech_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Speech *cl = (Speech *)aClassPtr;
@@ -2306,6 +2686,12 @@ extern "C"
 	{
 		TedSid *cl = (TedSid *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void TedSid_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		TedSid *cl = (TedSid *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void TedSid_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -2380,6 +2766,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int TedSid_getChannels(void *aClassPtr)
+	{
+		TedSid *cl = (TedSid *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float TedSid_getBaseSamplerate(void *aClassPtr)
+	{
+		TedSid *cl = (TedSid *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void TedSid_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		TedSid *cl = (TedSid *)aClassPtr;
@@ -2436,6 +2834,12 @@ extern "C"
 	{
 		Vic *cl = (Vic *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Vic_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Vic *cl = (Vic *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Vic_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -2510,6 +2914,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Vic_getChannels(void *aClassPtr)
+	{
+		Vic *cl = (Vic *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Vic_getBaseSamplerate(void *aClassPtr)
+	{
+		Vic *cl = (Vic *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Vic_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Vic *cl = (Vic *)aClassPtr;
@@ -2548,6 +2964,12 @@ extern "C"
 	{
 		Vizsn *cl = (Vizsn *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void Vizsn_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Vizsn *cl = (Vizsn *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void Vizsn_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -2622,6 +3044,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Vizsn_getChannels(void *aClassPtr)
+	{
+		Vizsn *cl = (Vizsn *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Vizsn_getBaseSamplerate(void *aClassPtr)
+	{
+		Vizsn *cl = (Vizsn *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Vizsn_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Vizsn *cl = (Vizsn *)aClassPtr;
@@ -2642,6 +3076,11 @@ extern "C"
 	void *Wav_create()
 	{
 		return (void *)new Wav;
+	}
+
+	void *Wav_createEx(int preferFFmpeg)
+	{
+		return (void *)new Wav(!!preferFFmpeg);
 	}
 
 	int Wav_load(void *aClassPtr, const char *aFilename)
@@ -2722,6 +3161,12 @@ extern "C"
 		cl->setLooping(!!aLoop);
 	}
 
+	void Wav_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		Wav *cl = (Wav *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
+	}
+
 	void Wav_setAutoStop(void *aClassPtr, int aAutoStop)
 	{
 		Wav *cl = (Wav *)aClassPtr;
@@ -2794,6 +3239,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int Wav_getChannels(void *aClassPtr)
+	{
+		Wav *cl = (Wav *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float Wav_getBaseSamplerate(void *aClassPtr)
+	{
+		Wav *cl = (Wav *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void Wav_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		Wav *cl = (Wav *)aClassPtr;
@@ -2811,15 +3268,15 @@ extern "C"
 		delete (WaveShaperFilter *)aClassPtr;
 	}
 
+	void *WaveShaperFilter_create()
+	{
+		return (void *)new WaveShaperFilter;
+	}
+
 	int WaveShaperFilter_setParams(void *aClassPtr, float aAmount)
 	{
 		WaveShaperFilter *cl = (WaveShaperFilter *)aClassPtr;
 		return cl->setParams(aAmount);
-	}
-
-	void *WaveShaperFilter_create()
-	{
-		return (void *)new WaveShaperFilter;
 	}
 
 	int WaveShaperFilter_getParamCount(void *aClassPtr)
@@ -2860,6 +3317,11 @@ extern "C"
 	void *WavStream_create()
 	{
 		return (void *)new WavStream;
+	}
+
+	void *WavStream_createEx(int preferFFmpeg)
+	{
+		return (void *)new WavStream(!!preferFFmpeg);
 	}
 
 	int WavStream_load(void *aClassPtr, const char *aFilename)
@@ -2914,6 +3376,12 @@ extern "C"
 	{
 		WavStream *cl = (WavStream *)aClassPtr;
 		cl->setLooping(!!aLoop);
+	}
+
+	void WavStream_setSingleInstance(void *aClassPtr, int aSingleInstance)
+	{
+		WavStream *cl = (WavStream *)aClassPtr;
+		cl->setSingleInstance(!!aSingleInstance);
 	}
 
 	void WavStream_setAutoStop(void *aClassPtr, int aAutoStop)
@@ -2988,6 +3456,18 @@ extern "C"
 		return cl->getLoopPoint();
 	}
 
+	unsigned int WavStream_getChannels(void *aClassPtr)
+	{
+		WavStream *cl = (WavStream *)aClassPtr;
+		return cl->getChannels();
+	}
+
+	float WavStream_getBaseSamplerate(void *aClassPtr)
+	{
+		WavStream *cl = (WavStream *)aClassPtr;
+		return cl->getBaseSamplerate();
+	}
+
 	void WavStream_setFilter(void *aClassPtr, unsigned int aFilterId, Filter *aFilter)
 	{
 		WavStream *cl = (WavStream *)aClassPtr;
@@ -2998,6 +3478,21 @@ extern "C"
 	{
 		WavStream *cl = (WavStream *)aClassPtr;
 		cl->stop();
+	}
+
+	void Soloud_setStdoutLogFunction(logFunctionType aCustomStdout, void *aUserdata)
+	{
+		SoLoud::setStdoutLogFunction(aCustomStdout, aUserdata);
+	}
+
+	void Soloud_setStderrLogFunction(logFunctionType aCustomStderr, void *aUserdata)
+	{
+		SoLoud::setStderrLogFunction(aCustomStderr, aUserdata);
+	}
+
+	int Loudness_integratedLoudness(AudioSource *aSource, float *aLoudness)
+	{
+		return Loudness::integratedLoudness(*aSource, *aLoudness);
 	}
 
 } // extern "C"
