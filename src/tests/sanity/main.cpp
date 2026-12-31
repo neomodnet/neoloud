@@ -238,6 +238,7 @@ static const TestEntry gTestTable[] = {
     {.name = "3d",             .func = test3d,                      .isBench = false, .usesLastKnown = true },
     {.name = "filters",        .func = testFilters,                 .isBench = false, .usesLastKnown = true },
     {.name = "core",           .func = testCore,                    .isBench = false, .usesLastKnown = true },
+    {.name = "lifetimes",      .func = testLifetimes,               .isBench = false, .usesLastKnown = false},
     {.name = "speech",         .func = testSpeech,                  .isBench = false, .usesLastKnown = true },
     {.name = "position",       .func = testPosition,                .isBench = false, .usesLastKnown = false},
     {.name = "loudness",       .func = testLoudness,                .isBench = false, .usesLastKnown = false},

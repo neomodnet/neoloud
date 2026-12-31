@@ -220,6 +220,7 @@ void testPlay();
 void test3d();
 void testFilters();
 void testCore();
+void testLifetimes();
 void testSpeech();
 void testPosition();
 void testLoudness();
