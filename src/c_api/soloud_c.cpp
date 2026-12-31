@@ -863,16 +863,16 @@ extern "C"
 		return cl->load(aFilename);
 	}
 
-	int Ay_loadFile(void *aClassPtr, File *aFile)
+	int Ay_loadMem(void *aClassPtr, const unsigned char *aMem, unsigned int aLength)
 	{
 		Ay *cl = (Ay *)aClassPtr;
-		return cl->loadFile(aFile);
+		return cl->loadMem(aMem, aLength, true, false);
 	}
 
-	int Ay_loadMem(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy, int aTakeOwnership)
+	int Ay_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy)
 	{
 		Ay *cl = (Ay *)aClassPtr;
-		return cl->loadMem(aMem, aLength, !!aCopy, !!aTakeOwnership);
+		return cl->loadMem(aMem, aLength, !!aCopy, false);
 	}
 
 	void Ay_setVolume(void *aClassPtr, float aVolume)
@@ -927,24 +927,6 @@ extern "C"
 	{
 		Ay *cl = (Ay *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void Ay_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Ay *cl = (Ay *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Ay_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Ay *cl = (Ay *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Ay_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Ay *cl = (Ay *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void Ay_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
@@ -1253,24 +1235,6 @@ extern "C"
 	{
 		Bus *cl = (Bus *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void Bus_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Bus *cl = (Bus *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Bus_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Bus *cl = (Bus *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Bus_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Bus *cl = (Bus *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void Bus_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
@@ -1720,19 +1684,13 @@ extern "C"
 	int Monotone_loadMem(void *aClassPtr, const unsigned char *aMem, unsigned int aLength)
 	{
 		Monotone *cl = (Monotone *)aClassPtr;
-		return cl->loadMem(aMem, aLength);
+		return cl->loadMem(aMem, aLength, true, false);
 	}
 
-	int Monotone_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy, int aTakeOwnership)
+	int Monotone_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy)
 	{
 		Monotone *cl = (Monotone *)aClassPtr;
-		return cl->loadMem(aMem, aLength, !!aCopy, !!aTakeOwnership);
-	}
-
-	int Monotone_loadFile(void *aClassPtr, File *aFile)
-	{
-		Monotone *cl = (Monotone *)aClassPtr;
-		return cl->loadFile(aFile);
+		return cl->loadMem(aMem, aLength, !!aCopy, false);
 	}
 
 	void Monotone_setVolume(void *aClassPtr, float aVolume)
@@ -1787,24 +1745,6 @@ extern "C"
 	{
 		Monotone *cl = (Monotone *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void Monotone_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Monotone *cl = (Monotone *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Monotone_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Monotone *cl = (Monotone *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Monotone_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Monotone *cl = (Monotone *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void Monotone_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
@@ -1926,24 +1866,6 @@ extern "C"
 		cl->set3dDistanceDelay(!!aDistanceDelay);
 	}
 
-	void Noise_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Noise *cl = (Noise *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Noise_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Noise *cl = (Noise *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Noise_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Noise *cl = (Noise *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
-	}
-
 	void Noise_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
 	{
 		Noise *cl = (Noise *)aClassPtr;
@@ -2005,19 +1927,13 @@ extern "C"
 	int Openmpt_loadMem(void *aClassPtr, const unsigned char *aMem, unsigned int aLength)
 	{
 		Openmpt *cl = (Openmpt *)aClassPtr;
-		return cl->loadMem(aMem, aLength);
+		return cl->loadMem(aMem, aLength, true, false);
 	}
 
-	int Openmpt_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy, int aTakeOwnership)
+	int Openmpt_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy)
 	{
 		Openmpt *cl = (Openmpt *)aClassPtr;
-		return cl->loadMem(aMem, aLength, !!aCopy, !!aTakeOwnership);
-	}
-
-	int Openmpt_loadFile(void *aClassPtr, File *aFile)
-	{
-		Openmpt *cl = (Openmpt *)aClassPtr;
-		return cl->loadFile(aFile);
+		return cl->loadMem(aMem, aLength, !!aCopy, false);
 	}
 
 	void Openmpt_setVolume(void *aClassPtr, float aVolume)
@@ -2072,24 +1988,6 @@ extern "C"
 	{
 		Openmpt *cl = (Openmpt *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void Openmpt_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Openmpt *cl = (Openmpt *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Openmpt_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Openmpt *cl = (Openmpt *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Openmpt_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Openmpt *cl = (Openmpt *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void Openmpt_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
@@ -2234,24 +2132,6 @@ extern "C"
 		cl->set3dDistanceDelay(!!aDistanceDelay);
 	}
 
-	void Queue_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Queue *cl = (Queue *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Queue_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Queue *cl = (Queue *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Queue_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Queue *cl = (Queue *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
-	}
-
 	void Queue_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
 	{
 		Queue *cl = (Queue *)aClassPtr;
@@ -2362,22 +2242,16 @@ extern "C"
 		return cl->loadParams(aFilename);
 	}
 
-	int Sfxr_loadParamsMem(void *aClassPtr, unsigned char *aMem, unsigned int aLength)
+	int Sfxr_loadParamsMem(void *aClassPtr, const unsigned char *aMem, unsigned int aLength)
 	{
 		Sfxr *cl = (Sfxr *)aClassPtr;
-		return cl->loadParamsMem(aMem, aLength);
+		return cl->loadParamsMem(aMem, aLength, true, false);
 	}
 
-	int Sfxr_loadParamsMemEx(void *aClassPtr, unsigned char *aMem, unsigned int aLength, int aCopy, int aTakeOwnership)
+	int Sfxr_loadParamsMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy)
 	{
 		Sfxr *cl = (Sfxr *)aClassPtr;
-		return cl->loadParamsMem(aMem, aLength, !!aCopy, !!aTakeOwnership);
-	}
-
-	int Sfxr_loadParamsFile(void *aClassPtr, File *aFile)
-	{
-		Sfxr *cl = (Sfxr *)aClassPtr;
-		return cl->loadParamsFile(aFile);
+		return cl->loadParamsMem(aMem, aLength, !!aCopy, false);
 	}
 
 	int Sfxr_loadPreset(void *aClassPtr, int aPresetNo, int aRandSeed)
@@ -2438,24 +2312,6 @@ extern "C"
 	{
 		Sfxr *cl = (Sfxr *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void Sfxr_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Sfxr *cl = (Sfxr *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Sfxr_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Sfxr *cl = (Sfxr *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Sfxr_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Sfxr *cl = (Sfxr *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void Sfxr_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
@@ -2582,24 +2438,6 @@ extern "C"
 		cl->set3dDistanceDelay(!!aDistanceDelay);
 	}
 
-	void Speech_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Speech *cl = (Speech *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Speech_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Speech *cl = (Speech *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Speech_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Speech *cl = (Speech *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
-	}
-
 	void Speech_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
 	{
 		Speech *cl = (Speech *)aClassPtr;
@@ -2661,19 +2499,13 @@ extern "C"
 	int TedSid_loadMem(void *aClassPtr, const unsigned char *aMem, unsigned int aLength)
 	{
 		TedSid *cl = (TedSid *)aClassPtr;
-		return cl->loadMem(aMem, aLength);
+		return cl->loadMem(aMem, aLength, true, false);
 	}
 
-	int TedSid_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy, int aTakeOwnership)
+	int TedSid_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy)
 	{
 		TedSid *cl = (TedSid *)aClassPtr;
-		return cl->loadMem(aMem, aLength, !!aCopy, !!aTakeOwnership);
-	}
-
-	int TedSid_loadFile(void *aClassPtr, File *aFile)
-	{
-		TedSid *cl = (TedSid *)aClassPtr;
-		return cl->loadFile(aFile);
+		return cl->loadMem(aMem, aLength, !!aCopy, false);
 	}
 
 	void TedSid_setVolume(void *aClassPtr, float aVolume)
@@ -2728,24 +2560,6 @@ extern "C"
 	{
 		TedSid *cl = (TedSid *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void TedSid_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		TedSid *cl = (TedSid *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void TedSid_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		TedSid *cl = (TedSid *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void TedSid_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		TedSid *cl = (TedSid *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void TedSid_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
@@ -2878,24 +2692,6 @@ extern "C"
 		cl->set3dDistanceDelay(!!aDistanceDelay);
 	}
 
-	void Vic_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Vic *cl = (Vic *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Vic_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Vic *cl = (Vic *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Vic_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Vic *cl = (Vic *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
-	}
-
 	void Vic_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
 	{
 		Vic *cl = (Vic *)aClassPtr;
@@ -2948,7 +2744,7 @@ extern "C"
 		return (void *)new Vizsn;
 	}
 
-	void Vizsn_setText(void *aClassPtr, char *aText)
+	void Vizsn_setText(void *aClassPtr, const char *aText)
 	{
 		Vizsn *cl = (Vizsn *)aClassPtr;
 		cl->setText(aText);
@@ -3006,24 +2802,6 @@ extern "C"
 	{
 		Vizsn *cl = (Vizsn *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void Vizsn_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Vizsn *cl = (Vizsn *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Vizsn_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Vizsn *cl = (Vizsn *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Vizsn_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Vizsn *cl = (Vizsn *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void Vizsn_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
@@ -3092,40 +2870,34 @@ extern "C"
 	int Wav_loadMem(void *aClassPtr, const unsigned char *aMem, unsigned int aLength)
 	{
 		Wav *cl = (Wav *)aClassPtr;
-		return cl->loadMem(aMem, aLength);
+		return cl->loadMem(aMem, aLength, true, false);
 	}
 
-	int Wav_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy, int aTakeOwnership)
+	int Wav_loadMemEx(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, int aCopy)
 	{
 		Wav *cl = (Wav *)aClassPtr;
-		return cl->loadMem(aMem, aLength, !!aCopy, !!aTakeOwnership);
+		return cl->loadMem(aMem, aLength, !!aCopy, false);
 	}
 
-	int Wav_loadFile(void *aClassPtr, File *aFile)
-	{
-		Wav *cl = (Wav *)aClassPtr;
-		return cl->loadFile(aFile);
-	}
-
-	int Wav_loadRawWave8(void *aClassPtr, unsigned char *aMem, unsigned int aLength)
+	int Wav_loadRawWave8(void *aClassPtr, const unsigned char *aMem, unsigned int aLength)
 	{
 		Wav *cl = (Wav *)aClassPtr;
 		return cl->loadRawWave8(aMem, aLength);
 	}
 
-	int Wav_loadRawWave8Ex(void *aClassPtr, unsigned char *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels)
+	int Wav_loadRawWave8Ex(void *aClassPtr, const unsigned char *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels)
 	{
 		Wav *cl = (Wav *)aClassPtr;
 		return cl->loadRawWave8(aMem, aLength, aSamplerate, aChannels);
 	}
 
-	int Wav_loadRawWave16(void *aClassPtr, short *aMem, unsigned int aLength)
+	int Wav_loadRawWave16(void *aClassPtr, const short *aMem, unsigned int aLength)
 	{
 		Wav *cl = (Wav *)aClassPtr;
 		return cl->loadRawWave16(aMem, aLength);
 	}
 
-	int Wav_loadRawWave16Ex(void *aClassPtr, short *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels)
+	int Wav_loadRawWave16Ex(void *aClassPtr, const short *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels)
 	{
 		Wav *cl = (Wav *)aClassPtr;
 		return cl->loadRawWave16(aMem, aLength, aSamplerate, aChannels);
@@ -3134,13 +2906,13 @@ extern "C"
 	int Wav_loadRawWave(void *aClassPtr, float *aMem, unsigned int aLength)
 	{
 		Wav *cl = (Wav *)aClassPtr;
-		return cl->loadRawWave(aMem, aLength);
+		return cl->loadRawWave(aMem, aLength, 44100.0f, 1, true, false);
 	}
 
-	int Wav_loadRawWaveEx(void *aClassPtr, float *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels, int aCopy, int aTakeOwnership)
+	int Wav_loadRawWaveEx(void *aClassPtr, float *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels, int aCopy)
 	{
 		Wav *cl = (Wav *)aClassPtr;
-		return cl->loadRawWave(aMem, aLength, aSamplerate, aChannels, !!aCopy, !!aTakeOwnership);
+		return cl->loadRawWave(aMem, aLength, aSamplerate, aChannels, !!aCopy, false);
 	}
 
 	double Wav_getLength(void *aClassPtr)
@@ -3201,24 +2973,6 @@ extern "C"
 	{
 		Wav *cl = (Wav *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void Wav_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		Wav *cl = (Wav *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void Wav_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		Wav *cl = (Wav *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void Wav_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		Wav *cl = (Wav *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void Wav_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)
@@ -3333,31 +3087,19 @@ extern "C"
 	int WavStream_loadMem(void *aClassPtr, const unsigned char *aData, unsigned int aDataLen)
 	{
 		WavStream *cl = (WavStream *)aClassPtr;
-		return cl->loadMem(aData, aDataLen);
+		return cl->loadMem(aData, aDataLen, true, false);
 	}
 
-	int WavStream_loadMemEx(void *aClassPtr, const unsigned char *aData, unsigned int aDataLen, int aCopy, int aTakeOwnership)
+	int WavStream_loadMemEx(void *aClassPtr, const unsigned char *aData, unsigned int aDataLen, int aCopy)
 	{
 		WavStream *cl = (WavStream *)aClassPtr;
-		return cl->loadMem(aData, aDataLen, !!aCopy, !!aTakeOwnership);
+		return cl->loadMem(aData, aDataLen, !!aCopy, false);
 	}
 
 	int WavStream_loadToMem(void *aClassPtr, const char *aFilename)
 	{
 		WavStream *cl = (WavStream *)aClassPtr;
 		return cl->loadToMem(aFilename);
-	}
-
-	int WavStream_loadFile(void *aClassPtr, File *aFile)
-	{
-		WavStream *cl = (WavStream *)aClassPtr;
-		return cl->loadFile(aFile);
-	}
-
-	int WavStream_loadFileToMem(void *aClassPtr, File *aFile)
-	{
-		WavStream *cl = (WavStream *)aClassPtr;
-		return cl->loadFileToMem(aFile);
 	}
 
 	double WavStream_getLength(void *aClassPtr)
@@ -3418,24 +3160,6 @@ extern "C"
 	{
 		WavStream *cl = (WavStream *)aClassPtr;
 		cl->set3dDistanceDelay(!!aDistanceDelay);
-	}
-
-	void WavStream_set3dCollider(void *aClassPtr, AudioCollider *aCollider)
-	{
-		WavStream *cl = (WavStream *)aClassPtr;
-		cl->set3dCollider(aCollider);
-	}
-
-	void WavStream_set3dColliderEx(void *aClassPtr, AudioCollider *aCollider, int aUserData)
-	{
-		WavStream *cl = (WavStream *)aClassPtr;
-		cl->set3dCollider(aCollider, aUserData);
-	}
-
-	void WavStream_set3dAttenuator(void *aClassPtr, AudioAttenuator *aAttenuator)
-	{
-		WavStream *cl = (WavStream *)aClassPtr;
-		cl->set3dAttenuator(aAttenuator);
 	}
 
 	void WavStream_setInaudibleBehavior(void *aClassPtr, int aMustTick, int aKill)

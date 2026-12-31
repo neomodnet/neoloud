@@ -346,10 +346,12 @@ if(SOLOUD_C_API)
     # export definitions for windows dll
     if(WIN32)
         target_sources(soloud_c PRIVATE src/c_api/soloud.def)
+        # mingw adds a "lib" to the name, which .net doesn't look for on windows
+        set_target_properties(soloud_c PROPERTIES PREFIX "")
     endif()
 endif()
 
-# regenerates the c api from the c++ headers (only when asked to: the generated files are checked in)
+# regenerates the c api and its c# bindings from the c++ headers (only when asked to: the generated files are checked in)
 add_executable(soloud_codegen EXCLUDE_FROM_ALL src/tools/codegen/main.cpp)
 find_program(CLANG_FORMAT clang-format)
 if(CLANG_FORMAT)
