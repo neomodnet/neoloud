@@ -185,8 +185,17 @@ private:
 	[[nodiscard]] double getReadCursor(unsigned int aRead) const;
 };
 
-// Base class for audio sources
-class AudioSource
+// Links an audio source to its neighbors in the list of sources that belong to a Soloud object, see Soloud::mFirstAudioSource.
+// Without virtual functions, because a neighbor may be in the middle of being destroyed by another thread, which changes its vtable pointer
+// without a lock. UBSan reads that pointer for every access to a member of a polymorphic class.
+struct AudioSourceLink
+{
+	AudioSourceLink *mPrev;
+	AudioSourceLink *mNext;
+};
+
+// Base class for audio sources. A source belongs to one Soloud object at a time: playing it on another one stops it on the first.
+class AudioSource : public AudioSourceLink
 {
 public:
 	enum FLAGS
@@ -244,7 +253,7 @@ public:
 	float m3dDopplerFactor;
 	// Filter pointer
 	std::array<Filter *, FILTERS_PER_STREAM> mFilter;
-	// Pointer to the Soloud object. Needed to stop all instances in dtor.
+	// Pointer to the Soloud object this was last played on. Needed to stop all instances in dtor. Cleared if the Soloud object is destroyed first.
 	Soloud *mSoloud;
 	// Pointer to a custom audio collider object
 	AudioCollider *mCollider;
@@ -257,6 +266,8 @@ public:
 
 	// CTor
 	AudioSource();
+	AudioSource(const AudioSource &) = delete;
+	AudioSource &operator=(const AudioSource &) = delete;
 	// Set default volume for instances
 	void setVolume(float aVolume);
 	// Set the looping of the instances created from this audio source
@@ -303,6 +314,8 @@ public:
 	virtual AudioSourceInstance *createInstance() = 0;
 	// Stop all instances of this audio source
 	void stop();
+	// Change which Soloud object this belongs to (can be NULL), stopping what is playing on the one before
+	void setSoloud_internal(Soloud *aSoloud);
 };
 }; // namespace SoLoud
 

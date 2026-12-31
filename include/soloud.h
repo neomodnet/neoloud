@@ -47,6 +47,7 @@ namespace FFmpeg
 class LibraryRef;
 }
 class AudioSource;
+struct AudioSourceLink;
 class AudioSourceInstance;
 class Bus;
 class BusInstance;
@@ -682,6 +683,8 @@ public:
 	unsigned int mPlayIndex;
 	// Current sound source index. Used to create sound source IDs.
 	unsigned int mAudioSourceID;
+	// List of the sound sources whose mSoloud points here, linked through the sources themselves
+	AudioSourceLink *mFirstAudioSource;
 	// Fader for the global volume.
 	Fader mGlobalVolumeFader;
 	// Global stream time, for the global volume fader.

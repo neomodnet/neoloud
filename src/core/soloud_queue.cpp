@@ -77,6 +77,11 @@ Queue::Queue()
 		mSource[i] = nullptr;
 }
 
+Queue::~Queue()
+{
+	stop();
+}
+
 QueueInstance *Queue::createInstance()
 {
 	if (mInstance)
@@ -116,6 +121,8 @@ result Queue::play(AudioSource &aSound)
 	if (mCount >= SOLOUD_QUEUE_MAX)
 		return OUT_OF_MEMORY;
 
+	if (aSound.mSoloud != mSoloud)
+		aSound.setSoloud_internal(mSoloud);
 	if (!aSound.mAudioSourceID)
 	{
 		aSound.mAudioSourceID = mSoloud->mAudioSourceID;

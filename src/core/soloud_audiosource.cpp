@@ -179,7 +179,8 @@ result AudioSourceInstance::seek(double aSeconds, float *mScratch, unsigned int 
 }
 
 AudioSource::AudioSource()
-    : mFlags(0),
+    : AudioSourceLink(),
+      mFlags(0),
       mBaseSamplerate(44100),
       mVolume(1),
       mChannels(1),
@@ -200,7 +201,7 @@ AudioSource::AudioSource()
 
 AudioSource::~AudioSource()
 {
-	stop();
+	setSoloud_internal(nullptr);
 }
 
 void AudioSource::setVolume(float aVolume)
@@ -276,6 +277,40 @@ void AudioSource::stop()
 	if (mSoloud)
 	{
 		mSoloud->stopAudioSource(*this);
+	}
+}
+
+void AudioSource::setSoloud_internal(Soloud *aSoloud)
+{
+	if (mSoloud)
+	{
+		stop();
+		mSoloud->lockAudioMutex_internal();
+		if (mPrev)
+			mPrev->mNext = mNext;
+		else
+			mSoloud->mFirstAudioSource = mNext;
+		if (mNext)
+			mNext->mPrev = mPrev;
+		mSoloud->unlockAudioMutex_internal();
+		mSoloud = nullptr;
+		// only unique within a Soloud object
+		mAudioSourceID = 0;
+	}
+	if (aSoloud)
+	{
+		aSoloud->lockAudioMutex_internal();
+		// unless another thread started playing this at the same time
+		if (mSoloud != aSoloud)
+		{
+			mSoloud = aSoloud;
+			mPrev = nullptr;
+			mNext = aSoloud->mFirstAudioSource;
+			if (mNext)
+				mNext->mPrev = this;
+			aSoloud->mFirstAudioSource = this;
+		}
+		aSoloud->unlockAudioMutex_internal();
 	}
 }
 

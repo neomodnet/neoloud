@@ -97,6 +97,7 @@ Soloud::Soloud()
 	mStreamTime = 0;
 	mLastClockedTime = 0;
 	mAudioSourceID = 1;
+	mFirstAudioSource = nullptr;
 	mBackendString = nullptr;
 	mBackendID = 0;
 	mActiveVoiceDirty = true;
@@ -133,6 +134,12 @@ Soloud::Soloud()
 Soloud::~Soloud()
 {
 	deinit();
+	for (AudioSourceLink *link = mFirstAudioSource; link; link = link->mNext)
+	{
+		AudioSource *source = static_cast<AudioSource *>(link);
+		source->mSoloud = nullptr;
+		source->mAudioSourceID = 0;
+	}
 	unsigned int i;
 	for (i = 0; i < FILTERS_PER_STREAM; i++)
 	{

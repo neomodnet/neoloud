@@ -39,7 +39,8 @@ handle Soloud::play(AudioSource &aSound, float aVolume, float aPan, bool aPaused
 
 	// Creation of an audio instance may take significant amount of time,
 	// so let's not do it inside the audio thread mutex.
-	aSound.mSoloud = this;
+	if (aSound.mSoloud != this)
+		aSound.setSoloud_internal(this);
 	SoLoud::AudioSourceInstance *instance = aSound.createInstance();
 
 	lockAudioMutex_internal();
@@ -172,7 +173,7 @@ void Soloud::stop(handle aVoiceHandle)
 
 void Soloud::stopAudioSource(AudioSource &aSound)
 {
-	if (aSound.mAudioSourceID)
+	if (aSound.mSoloud == this && aSound.mAudioSourceID)
 	{
 		lockAudioMutex_internal();
 
@@ -202,7 +203,7 @@ void Soloud::stopAll()
 int Soloud::countAudioSource(AudioSource &aSound)
 {
 	int count = 0;
-	if (aSound.mAudioSourceID)
+	if (aSound.mSoloud == this && aSound.mAudioSourceID)
 	{
 		int i;
 		for (i = 0; i < (signed)mHighestVoice; i++)
