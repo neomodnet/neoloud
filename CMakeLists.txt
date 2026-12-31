@@ -194,10 +194,8 @@ endif()
 # create the library target
 if(BUILD_SHARED_LIBS)
     add_library(soloud SHARED ${SOLOUD_SOURCES})
-    # for shared libraries on msvc, also need to define _STATIC_CPPLIB
-    if(MSVC)
-        target_compile_definitions(soloud PRIVATE _STATIC_CPPLIB)
-    endif()
+    # nothing is marked for export, so without this msvc makes a dll that can't be linked to
+    set_target_properties(soloud PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 else()
     add_library(soloud STATIC ${SOLOUD_SOURCES})
 endif()
