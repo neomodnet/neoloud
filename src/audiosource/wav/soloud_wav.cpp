@@ -501,7 +501,7 @@ double Wav::getLength()
 
 result Wav::loadRawWave8(unsigned char *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels)
 {
-	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1)
+	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1 || aChannels > MAX_CHANNELS)
 		return INVALID_PARAMETER;
 	stop();
 	delete[] mData;
@@ -517,7 +517,7 @@ result Wav::loadRawWave8(unsigned char *aMem, unsigned int aLength, float aSampl
 
 result Wav::loadRawWave16(short *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels)
 {
-	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1)
+	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1 || aChannels > MAX_CHANNELS)
 		return INVALID_PARAMETER;
 	stop();
 	delete[] mData;
@@ -533,7 +533,7 @@ result Wav::loadRawWave16(short *aMem, unsigned int aLength, float aSamplerate, 
 
 result Wav::loadRawWave(float *aMem, unsigned int aLength, float aSamplerate, unsigned int aChannels, bool aCopy, bool aTakeOwndership)
 {
-	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1)
+	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1 || aChannels > MAX_CHANNELS)
 		return INVALID_PARAMETER;
 	stop();
 	delete[] mData;
