@@ -64,7 +64,7 @@ MonotoneInstance::MonotoneInstance(Monotone *aParent)
 
 unsigned int MonotoneInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
 {
-	if (aBuffer == nullptr)
+	if (aBuffer == nullptr || mParent->mSong.mPatternData == nullptr)
 		return 0;
 	int samplesPerTick = (int)std::floor(mSamplerate / 60);
 	unsigned int i;
@@ -318,9 +318,7 @@ Monotone::Monotone()
 		mVibTable[i] = (int)floor(0.5 + 64 * sin(i * M_PI / 32 * 2));
 	}
 
-	mSong.mTitle = nullptr;
-	mSong.mComment = nullptr;
-	mSong.mPatternData = nullptr;
+	mSong = {};
 
 	mBaseSamplerate = 44100;
 	mChannels = 1;
@@ -337,9 +335,7 @@ void Monotone::clear()
 	delete[] mSong.mComment;
 	delete[] mSong.mPatternData;
 
-	mSong.mTitle = nullptr;
-	mSong.mComment = nullptr;
-	mSong.mPatternData = nullptr;
+	mSong = {};
 }
 
 Monotone::~Monotone()

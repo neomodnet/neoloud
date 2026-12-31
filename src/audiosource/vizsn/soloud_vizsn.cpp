@@ -241,7 +241,7 @@ unsigned int VizsnInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead
 {
 	unsigned int idx = 0;
 	int i, j;
-	if (aBuffer == nullptr)
+	if (aBuffer == nullptr || mS == nullptr)
 		return 0;
 	if (mBufwrite > mBufread)
 	{
@@ -522,7 +522,7 @@ void VizsnInstance::slideTick()
 
 bool VizsnInstance::hasEnded()
 {
-	return *mS == P_END;
+	return mS == nullptr || *mS == P_END;
 }
 
 Vizsn::Vizsn()
@@ -534,6 +534,7 @@ Vizsn::Vizsn()
 Vizsn::~Vizsn()
 {
 	stop();
+	delete[] mText;
 }
 
 AudioSourceInstance *Vizsn::createInstance()
