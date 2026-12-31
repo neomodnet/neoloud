@@ -138,28 +138,38 @@ set(SOLOUD_SOURCES
 
 
 include(CheckCXXCompilerFlag)
+include(CheckCXXSourceCompiles)
 
 # Collect SIMD definitions to apply later
 set(SOLOUD_SIMD_DEFINITIONS "")
 
 # Check for SSE2 support
 if(SOLOUD_WITH_SSE2)
-    if(MSVC)
-        check_cxx_compiler_flag("/arch:SSE2" COMPILER_SUPPORTS_SSE2)
-    elseif(EMSCRIPTEN)
-        # emscripten requires -msimd128 alongside -msse2 for WebAssembly SIMD
-        check_cxx_compiler_flag("-msse2 -msimd128" COMPILER_SUPPORTS_SSE2)
+    # x86_64 always has SSE2, and some compilers warn about (or reject) the flag there
+    check_cxx_source_compiles("
+        #if !defined(__SSE2__) && !defined(_M_X64)
+        #error SSE2 is not enabled by default
+        #endif
+        int main() { return 0; }
+    " COMPILER_DEFAULTS_TO_SSE2)
+
+    if(COMPILER_DEFAULTS_TO_SSE2)
+        set(COMPILER_SUPPORTS_SSE2 TRUE)
     else()
-        check_cxx_compiler_flag("-msse2" COMPILER_SUPPORTS_SSE2)
+        if(MSVC)
+            set(SOLOUD_SSE2_FLAGS "/arch:SSE2")
+        elseif(EMSCRIPTEN)
+            # emscripten requires -msimd128 alongside -msse2 for WebAssembly SIMD
+            set(SOLOUD_SSE2_FLAGS "-msse2 -msimd128")
+        else()
+            set(SOLOUD_SSE2_FLAGS "-msse2")
+        endif()
+        check_cxx_compiler_flag("${SOLOUD_SSE2_FLAGS}" COMPILER_SUPPORTS_SSE2)
     endif()
 
     if(COMPILER_SUPPORTS_SSE2)
-        if(MSVC)
-            set_source_files_properties(${SOLOUD_SSE_SOURCES} PROPERTIES COMPILE_FLAGS "/arch:SSE2")
-        elseif(EMSCRIPTEN)
-            set_source_files_properties(${SOLOUD_SSE_SOURCES} PROPERTIES COMPILE_FLAGS "-msse2 -msimd128")
-        else()
-            set_source_files_properties(${SOLOUD_SSE_SOURCES} PROPERTIES COMPILE_FLAGS "-msse2")
+        if(NOT COMPILER_DEFAULTS_TO_SSE2)
+            set_source_files_properties(${SOLOUD_SSE_SOURCES} PROPERTIES COMPILE_FLAGS "${SOLOUD_SSE2_FLAGS}")
         endif()
         list(APPEND SOLOUD_INTRIN_SOURCES ${SOLOUD_SSE_SOURCES})
         list(APPEND SOLOUD_SIMD_DEFINITIONS SOLOUD_SUPPORT_SSE2)
