@@ -48,7 +48,7 @@ handle Soloud::play(AudioSource &aSound, float aVolume, float aPan, bool aPaused
 	{
 		unlockAudioMutex_internal();
 		delete instance;
-		return UNKNOWN_ERROR;
+		return 0;
 	}
 	if (!aSound.mAudioSourceID)
 	{

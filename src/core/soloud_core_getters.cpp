@@ -73,6 +73,8 @@ int Soloud::getVoiceFromHandle_internal(handle aVoiceHandle) const
 	}
 
 	int ch = (aVoiceHandle & 0xfff) - 1;
+	if (ch < 0 || ch >= VOICE_COUNT)
+		return ret;
 	const AudioSourceInstance *voice = mVoice[ch];
 
 	if (!voice)
@@ -268,7 +270,8 @@ int Soloud::findFreeVoice_internal()
 			lowest_play_index = i;
 		}
 	}
-	stopVoice_internal(lowest_play_index);
+	if (lowest_play_index >= 0)
+		stopVoice_internal(lowest_play_index);
 	return lowest_play_index;
 }
 

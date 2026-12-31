@@ -475,7 +475,7 @@ float *Soloud::getWave()
 
 float Soloud::getApproximateVolume(unsigned int aChannel)
 {
-	if (aChannel > mChannels)
+	if (aChannel >= mChannels)
 		return 0;
 	float vol = 0;
 	lockAudioMutex_internal();
