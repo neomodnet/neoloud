@@ -1139,13 +1139,6 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 
 		float volume[2];
 
-		currentVoice->mActiveFader = 0;
-
-		if (mGlobalVolumeFader.mActive > 0)
-		{
-			currentVoice->mActiveFader = 1;
-		}
-
 		currentVoice->mStreamTime += buffertime;
 
 		// TODO: this is actually unstable, because mStreamTime depends on the relative
@@ -1154,12 +1147,14 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 		{
 			float speed = currentVoice->mRelativePlaySpeedFader.get(currentVoice->mStreamTime);
 			setVoiceRelativePlaySpeed_internal(i, speed);
+			currentVoice->mActiveFader = 1;
 		}
 
 		if (currentVoice->mTempoFader.mActive > 0)
 		{
 			float tempo = currentVoice->mTempoFader.get(currentVoice->mStreamTime);
 			setVoiceTempo_internal(i, tempo);
+			currentVoice->mActiveFader = 1;
 		}
 
 		volume[0] = currentVoice->mOverallVolume;
@@ -1186,6 +1181,7 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 			{
 				currentVoice->mPauseScheduler.mActive = 0;
 				setVoicePause_internal(i, 1);
+				currentVoice->mActiveFader = 1;
 			}
 		}
 
@@ -1258,10 +1254,26 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 		}
 	}
 
+	// only publish what this mix has changed, because there can be a lot more voices than active ones
 	for (i = 0; i < (signed)mHighestVoice; i++)
 	{
-		if (mVoice[i])
+		AudioSourceInstance *voice = mVoice[i];
+		if (!voice)
+			continue;
+		if (voice->mActiveFader)
+		{
 			publishVoice_internal(i);
+			voice->mActiveFader = 0;
+		}
+		else if (!(voice->mFlags & AudioSourceInstance::PAUSED))
+		{
+			mVoiceState[i].mStreamTime.store(voice->mStreamTime, std::memory_order_release);
+		}
+	}
+	for (unsigned int voiceIdx = 0; voiceIdx < mActiveVoiceCount; voiceIdx++)
+	{
+		if (mVoice[mActiveVoice[voiceIdx]])
+			publishVoice_internal(mActiveVoice[voiceIdx]);
 	}
 
 	unlockAudioMutex_internal();

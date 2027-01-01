@@ -171,6 +171,44 @@ void testMatching()
 	soloud.deinit();
 }
 
+// voices that play without being among the active ones still keep time and fade
+void testInactive()
+{
+	SoLoud::Soloud soloud;
+	SoLoud::result res = soloud.init(0, BACKEND, RATE, BUF, 2);
+	CHECK_RES(res);
+	HookSource source;
+	float out[BUF * 2];
+	soloud.setMaxActiveVoiceCount(1);
+
+	soloud.play(source, 1.0f);
+	const SoLoud::handle idle = soloud.play(source, 0.5f);
+	const SoLoud::handle fading = soloud.play(source, 0.5f);
+	const SoLoud::handle pausing = soloud.play(source, 0.5f);
+	const SoLoud::handle stopping = soloud.play(source, 0.5f);
+	const SoLoud::handle paused = soloud.play(source, 0.5f, 0.0f, true);
+	soloud.fadeVolume(fading, 0.1f, 1.0);
+	soloud.fadePan(fading, 0.3f, 1.0);
+	soloud.fadeRelativePlaySpeed(fading, 0.8f, 1.0);
+	soloud.fadeTempo(fading, 0.9f, 1.0);
+	soloud.schedulePause(pausing, 0.001);
+	soloud.scheduleStop(stopping, 0.001);
+	for (int i = 0; i < 3; i++)
+	{
+		soloud.mix(out, BUF);
+		for (SoLoud::handle h : {idle, fading, pausing, paused})
+		{
+			CHECK(matchesVoice(soloud, h));
+		}
+	}
+	CHECK(soloud.getStreamTime(idle) > 0.0 && soloud.getStreamPosition(idle) == 0.0);
+	CHECK(soloud.getVolume(fading) < 0.5f && soloud.getPan(fading) > 0.0f && soloud.getRelativePlaySpeed(fading) < 1.0f && soloud.getTempo(fading) < 1.0f);
+	CHECK(soloud.getPause(pausing));
+	CHECK(!soloud.isValidVoiceHandle(stopping));
+	CHECK(soloud.getStreamTime(paused) == 0.0);
+	soloud.deinit();
+}
+
 // asked from inside a mix, so with the audio mutex held: nothing may lock it, and the answers are the ones from before the mix
 void testDuringMix()
 {
@@ -277,6 +315,7 @@ void testRecycledSlot()
 void testQueries()
 {
 	testMatching();
+	testInactive();
 	testDuringMix();
 	testRecycledSlot();
 }

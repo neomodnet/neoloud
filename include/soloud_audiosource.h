@@ -125,7 +125,7 @@ public:
 	Fader mPauseScheduler;
 	// Fader used to schedule stopping of the stream
 	Fader mStopScheduler;
-	// Affected by some fader
+	// Changed by a fader or the pause scheduler in the current mix, so all of its state has to be published at the end
 	int mActiveFader;
 	// Current channel volumes, used to ramp the volume changes to avoid clicks
 	std::array<float, MAX_CHANNELS> mCurrentChannelVolume;
