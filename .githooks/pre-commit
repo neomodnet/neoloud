@@ -1,0 +1,36 @@
+#!/bin/sh
+# refuses commits whose generated c api or c# bindings don't match the public headers
+# has to be enabled once per clone: git config core.hooksPath .githooks
+
+generated="include/soloud_c.h src/c_api/soloud_c.cpp src/c_api/soloud.cs"
+
+git diff --cached --quiet -- .clang-format include src/c_api src/tools/codegen && exit 0
+
+if ! command -v clang-format >/dev/null; then
+	echo "pre-commit: clang-format not found, not checking if the C API is up to date" >&2
+	exit 0
+fi
+
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# work on a copy of what is staged, which can differ from the working tree
+git ls-files -z -- .clang-format include src/c_api src/tools/codegen | git checkout-index -z --stdin --prefix="$tmp/staged/" || exit 1
+cp -R "$tmp/staged" "$tmp/generated" || exit 1
+"${CXX:-c++}" -std=c++23 "$tmp/staged/src/tools/codegen/main.cpp" -o "$tmp/codegen" && "$tmp/codegen" "$tmp/generated" || exit 1
+
+# both sides are formatted, so that it doesn't matter which version of clang-format the committed files come from
+for dir in staged generated; do
+	(cd "$tmp/$dir" && clang-format -i include/soloud_c.h src/c_api/soloud_c.cpp) || exit 1
+done
+
+outdated=""
+for file in $generated; do
+	cmp -s "$tmp/staged/$file" "$tmp/generated/$file" || outdated="$outdated $file"
+done
+
+if [ -n "$outdated" ]; then
+	echo "pre-commit: out of date with the staged headers:$outdated" >&2
+	echo "Regenerate and stage them: cmake --build build --target generate_c_api && git add $generated" >&2
+	exit 1
+fi
