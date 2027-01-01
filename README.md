@@ -21,7 +21,7 @@ cmake --build build --parallel
 ./build/example_play song.ogg 1.5
 
 # C#, which uses the bindings in src/c_api/soloud.cs
-cmake -B build -DBUILD_SHARED_LIBS=ON -DSOLOUD_C_API=ON
+cmake -B build -DBUILD_SHARED_LIBS=ON
 cmake --build build --parallel
 cd examples/csharp && dotnet run -- play song.ogg 1.5
 ```

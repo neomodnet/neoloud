@@ -13,7 +13,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(BUILD_SHARED_LIBS "Build using shared libraries" OFF)
 option(SOLOUD_TESTS "Build test executables" OFF)
 option(SOLOUD_EXAMPLES "Build the C++ examples" OFF)
-option(SOLOUD_C_API "Build the C API as a separate shared library (needs BUILD_SHARED_LIBS)" OFF)
 option(SOLOUD_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(SOLOUD_TSAN "Enable ThreadSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(SOLOUD_WITH_SDL3 "Try to find and use the SDL3 library as an audio playback backend" ON)
@@ -30,10 +29,6 @@ endif()
 
 if(SOLOUD_WITH_ASIO AND NOT WIN32)
     message(FATAL_ERROR "SOLOUD_WITH_ASIO is only supported on Windows")
-endif()
-
-if(SOLOUD_C_API AND NOT BUILD_SHARED_LIBS)
-    message(FATAL_ERROR "SOLOUD_C_API needs BUILD_SHARED_LIBS")
 endif()
 
 # set default build type if none specified
@@ -135,6 +130,7 @@ set(SOLOUD_SOURCES
     ${SOLOUD_FILTER_SOURCES}
     ${SOLOUD_BACKEND_SOURCES}
     ${SOLOUD_VENDORED_SOURCES}
+    src/c_api/soloud_c.cpp # the c api, which the c# bindings import from the shared library
 )
 
 
@@ -212,6 +208,10 @@ if(BUILD_SHARED_LIBS)
     add_library(soloud SHARED ${SOLOUD_SOURCES})
     # nothing is marked for export, so without this msvc makes a dll that can't be linked to
     set_target_properties(soloud PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    # mingw adds a "lib" to the name of the dll, which msvc doesn't and .net doesn't look for (the import library keeps it)
+    if(WIN32)
+        set_target_properties(soloud PROPERTIES PREFIX "")
+    endif()
 else()
     add_library(soloud STATIC ${SOLOUD_SOURCES})
 endif()
@@ -331,24 +331,6 @@ elseif(UNIX)
         if(PULSEAUDIO_FOUND)
             target_include_directories(soloud PRIVATE ${PULSEAUDIO_INCLUDE_DIRS})
         endif()
-    endif()
-endif()
-
-# c api shared library
-if(SOLOUD_C_API)
-    add_library(soloud_c SHARED src/c_api/soloud_c.cpp)
-    target_link_libraries(soloud_c PRIVATE soloud)
-    target_include_directories(soloud_c
-        PUBLIC
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:include>
-    )
-
-    # export definitions for windows dll
-    if(WIN32)
-        target_sources(soloud_c PRIVATE src/c_api/soloud.def)
-        # mingw adds a "lib" to the name, which .net doesn't look for on windows
-        set_target_properties(soloud_c PROPERTIES PREFIX "")
     endif()
 endif()
 
@@ -487,15 +469,6 @@ install(TARGETS soloud
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-if(SOLOUD_C_API)
-    install(TARGETS soloud_c
-        EXPORT SoLoudTargets
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    )
-endif()
-
 install(DIRECTORY include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING PATTERN "*.h"
@@ -535,7 +508,6 @@ message(STATUS "  Build type: ${CMAKE_BUILD_TYPE}")
 message(STATUS "  Build shared: ${BUILD_SHARED_LIBS}")
 message(STATUS "  Build tests: ${SOLOUD_TESTS}")
 message(STATUS "  Build examples: ${SOLOUD_EXAMPLES}")
-message(STATUS "  Build C API: ${SOLOUD_C_API}")
 message(STATUS "  AddressSanitizer: ${SOLOUD_ASAN}")
 message(STATUS "  ThreadSanitizer: ${SOLOUD_TSAN}")
 message(STATUS "  SDL3 support: ${SOLOUD_WITH_SDL3}")

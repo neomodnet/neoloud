@@ -5,7 +5,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <RollForward>Major</RollForward>
     <UseAppHost>false</UseAppHost>
-    <!-- Where the soloud and soloud_c libraries are, which come from: cmake -B build -DBUILD_SHARED_LIBS=ON -DSOLOUD_C_API=ON -->
+    <!-- Where the soloud library is, which comes from: cmake -B build -DBUILD_SHARED_LIBS=ON -->
     <SoloudLibDir Condition="'$(SoloudLibDir)' == ''">../../build</SoloudLibDir>
   </PropertyGroup>
 
