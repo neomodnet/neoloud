@@ -621,7 +621,6 @@ void MixerAVX::resample_channels(float **srcChannels, float *outputBuffer, unsig
 	SOLOUD_ASSERT(availableInput >= lookahead);
 
 	// Constants for index clamping
-	__m256i zero_i = _mm256_setzero_si256();
 	__m256i maxIdx = _mm256_set1_epi32((int)(availableInput - 1));
 
 	// Step values for position advancement
@@ -643,6 +642,7 @@ void MixerAVX::resample_channels(float **srcChannels, float *outputBuffer, unsig
 	for (unsigned int ch = 0; ch < numChannels; ch++)
 	{
 		float *src = srcChannels[ch];
+		const float *prev = src - 1;
 		float *dst = outputBuffer + ch * outputStride;
 
 		unsigned int i = 0;
@@ -685,14 +685,12 @@ void MixerAVX::resample_channels(float **srcChannels, float *outputBuffer, unsig
 			}
 			else // CATMULLROM_LOOKAHEAD
 			{
-				__m256i idx_m1 = _mm256_sub_epi32(idx, _mm256_set1_epi32(1));
-				idx_m1 = _mm256_max_epi32(idx_m1, zero_i);
 				__m256i idx_p1 = _mm256_add_epi32(idx, _mm256_set1_epi32(1));
 				idx_p1 = _mm256_min_epi32(idx_p1, maxIdx);
 				__m256i idx_p2 = _mm256_add_epi32(idx, _mm256_set1_epi32(2));
 				idx_p2 = _mm256_min_epi32(idx_p2, maxIdx);
 
-				__m256 p0 = _mm256_i32gather_ps(src, idx_m1, 4);
+				__m256 p0 = _mm256_i32gather_ps(prev, idx, 4);
 				__m256 p1 = _mm256_i32gather_ps(src, idx, 4);
 				__m256 p2 = _mm256_i32gather_ps(src, idx_p1, 4);
 				__m256 p3 = _mm256_i32gather_ps(src, idx_p2, 4);

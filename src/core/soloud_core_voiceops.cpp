@@ -144,7 +144,7 @@ void Soloud::settleVoiceTimeStretch_internal(AudioSourceInstance *voice)
 			voice->mStreamPosition = playPosition;
 			return;
 		}
-		voice->clearResampleBuffer();
+		voice->clearResampleBuffer(true);
 		voice->mStretcher->invalidate();
 	}
 	if (unity)

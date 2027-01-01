@@ -147,9 +147,12 @@ public:
 	// if this fires, update InlineFloatArray::INLINE_FLOATS to match, so <=INLINE_CHANNELS sources keep avoiding heap allocation
 	static_assert(InlineFloatArray::INLINE_FLOATS == InlineFloatArray::INLINE_CHANNELS * RESAMPLE_BUFFER_SIZE);
 
+	// Frames kept in the resample buffer before the read position, for interpolation that looks back. Silence at the start and after a seek.
+	static constexpr const unsigned int RESAMPLE_HISTORY{1};
+
 	InlineFloatArray mResampleBuffer; // Per-channel resample buffers
 	unsigned int mResampleBufferFill; // How many samples currently in buffer
-	unsigned int mResampleBufferPos;  // Current read position in buffer
+	unsigned int mResampleBufferPos;  // Current read position in buffer, never less than RESAMPLE_HISTORY
 	double mPreciseSrcPosition;       // Exact fractional position in source stream
 
 	// A loop wrap the read position hasn't reached yet: the source was sent back to the loop point while pre-loop audio was
@@ -179,8 +182,9 @@ public:
 private:
 	friend class Soloud;
 	friend class TimeStretcher;
-	// Internal helper to empty the resample buffer: drops any queued source data and resets the read/fill positions
-	void clearResampleBuffer();
+	// Internal helper to empty the resample buffer: drops any queued source data and resets the read/fill positions. The history before the read
+	// position is silenced, unless aKeepHistory is set because what gets queued next continues from there.
+	void clearResampleBuffer(bool aKeepHistory = false);
 	// Source frame the next getAudio() call will produce, given aRead frames pulled by a read still in progress
 	[[nodiscard]] double getReadCursor(unsigned int aRead) const;
 };

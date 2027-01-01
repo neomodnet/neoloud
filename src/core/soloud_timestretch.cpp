@@ -935,7 +935,8 @@ void TimeStretcher::prime(AudioSourceInstance *aVoice)
 	}
 	for (unsigned int ch = 0; ch < mChannels; ch++)
 		memcpy(mPrime.mData + (size_t)ch * length, aVoice->getResampleBuffer(ch) + first, reuse * sizeof(float));
-	aVoice->clearResampleBuffer();
+	aVoice->mResampleBufferPos = first;
+	aVoice->clearResampleBuffer(true);
 	aVoice->mStreamPosition = startFrame / aVoice->mBaseSamplerate;
 
 	mCarry = 0.0;
@@ -952,7 +953,7 @@ void TimeStretcher::prime(AudioSourceInstance *aVoice)
 	{
 		mFedAtWrap = carriedFedAtWrap;
 		aVoice->mLoopWrapPending = true;
-		aVoice->mLoopWrapIndex = (unsigned int)std::lround(outputIndexOf(carriedFedAtWrap));
+		aVoice->mLoopWrapIndex = aVoice->mResampleBufferFill + (unsigned int)std::lround(outputIndexOf(carriedFedAtWrap));
 	}
 
 	while (mFed < length)

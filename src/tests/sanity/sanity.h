@@ -227,6 +227,7 @@ void testLoudness();
 void testFFmpegLifetime();
 void testRelativePlaySpeedTiming();
 void testMixer();
+void testCatmullRom();
 void testPlanarMix();
 void testTimeStretch();
 void testSpeedThings();

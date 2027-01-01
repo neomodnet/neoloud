@@ -87,8 +87,8 @@ AudioSourceInstance::AudioSourceInstance()
       mFilter(),
       mDelaySamples(0),
       mLoopPoint(0),
-      mResampleBufferFill(0),
-      mResampleBufferPos(0),
+      mResampleBufferFill(RESAMPLE_HISTORY),
+      mResampleBufferPos(RESAMPLE_HISTORY),
       mPreciseSrcPosition(0.0),
       mLoopWrapPending(false),
       mLoopWrapIndex(0),
@@ -390,13 +390,21 @@ float *AudioSourceInstance::getResampleBuffer(unsigned int ch)
 	return mResampleBuffer.get() + ch * RESAMPLE_BUFFER_SIZE;
 }
 
-void AudioSourceInstance::clearResampleBuffer()
+void AudioSourceInstance::clearResampleBuffer(bool aKeepHistory)
 {
-	mResampleBufferFill = 0;
-	mResampleBufferPos = 0;
+	for (unsigned int ch = 0; ch < mChannels; ch++)
+	{
+		float *buffer = getResampleBuffer(ch);
+		if (aKeepHistory)
+			memmove(buffer, buffer + mResampleBufferPos - RESAMPLE_HISTORY, RESAMPLE_HISTORY * sizeof(float));
+		else
+			memset(buffer, 0, RESAMPLE_HISTORY * sizeof(float));
+		memset(buffer + RESAMPLE_HISTORY, 0, (RESAMPLE_BUFFER_SIZE - RESAMPLE_HISTORY) * sizeof(float));
+	}
+	mResampleBufferFill = RESAMPLE_HISTORY;
+	mResampleBufferPos = RESAMPLE_HISTORY;
 	mPreciseSrcPosition = 0.0;
 	mLoopWrapPending = false;
-	memset(mResampleBuffer.get(), 0, mChannels * RESAMPLE_BUFFER_SIZE * sizeof(float));
 }
 
 double AudioSourceInstance::getReadCursor(unsigned int aRead) const

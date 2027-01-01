@@ -597,6 +597,7 @@ void MixerSSE::resample_channels(float **srcChannels, float *outputBuffer, unsig
 	for (unsigned int ch = 0; ch < numChannels; ch++)
 	{
 		float *src = srcChannels[ch];
+		const float *prev = src - 1;
 		float *dst = outputBuffer + ch * outputStride;
 
 		unsigned int i = 0;
@@ -645,16 +646,14 @@ void MixerSSE::resample_channels(float **srcChannels, float *outputBuffer, unsig
 			{
 				unsigned int maxI = availableInput - 1;
 
-#define CLAMP_IDX_M1(idx) ((idx) >= 1 ? (idx) - 1 : (idx))
 #define CLAMP_IDX_P1(idx) ((idx) + 1 <= maxI ? (idx) + 1 : maxI)
 #define CLAMP_IDX_P2(idx) ((idx) + 2 <= maxI ? (idx) + 2 : maxI)
 
-				__m128 p0 = _mm_set_ps(src[CLAMP_IDX_M1(idx3)], src[CLAMP_IDX_M1(idx2)], src[CLAMP_IDX_M1(idx1)], src[CLAMP_IDX_M1(idx0)]);
+				__m128 p0 = _mm_set_ps(prev[idx3], prev[idx2], prev[idx1], prev[idx0]);
 				__m128 p1 = _mm_set_ps(src[idx3], src[idx2], src[idx1], src[idx0]);
 				__m128 p2 = _mm_set_ps(src[CLAMP_IDX_P1(idx3)], src[CLAMP_IDX_P1(idx2)], src[CLAMP_IDX_P1(idx1)], src[CLAMP_IDX_P1(idx0)]);
 				__m128 p3 = _mm_set_ps(src[CLAMP_IDX_P2(idx3)], src[CLAMP_IDX_P2(idx2)], src[CLAMP_IDX_P2(idx1)], src[CLAMP_IDX_P2(idx0)]);
 
-#undef CLAMP_IDX_M1
 #undef CLAMP_IDX_P1
 #undef CLAMP_IDX_P2
 

@@ -629,26 +629,20 @@ unsigned int Soloud::ensureSourceData_internal(AudioSourceInstance *voice, unsig
 		return availableSamples;
 	}
 
-	// Compact buffer when read position advances significantly
+	// Compact buffer when read position advances significantly, or when there is nothing left to read
 	// This prevents the buffer from growing indefinitely due to fractional positioning
-	if (voice->mResampleBufferPos >= SAMPLE_GRANULARITY && availableSamples > 0)
+	if (voice->mResampleBufferPos >= SAMPLE_GRANULARITY || availableSamples == 0)
 	{
+		// the history before the read position moves down with the data, and so does the wrap
+		const unsigned int shift = voice->mResampleBufferPos - AudioSourceInstance::RESAMPLE_HISTORY;
 		for (unsigned int ch = 0; ch < voice->mChannels; ch++)
 		{
-			memmove(voice->getResampleBuffer(ch), voice->getResampleBuffer(ch) + voice->mResampleBufferPos, availableSamples * sizeof(float));
+			memmove(voice->getResampleBuffer(ch), voice->getResampleBuffer(ch) + shift, (voice->mResampleBufferFill - shift) * sizeof(float));
 		}
 		if (voice->mLoopWrapPending)
-			voice->mLoopWrapIndex -= voice->mResampleBufferPos; // the wrap moves down with the data
-		voice->mResampleBufferFill = availableSamples;
-		voice->mResampleBufferPos = 0;
-	}
-	else if (availableSamples == 0)
-	{
-		// Buffer is empty, reset positions
-		if (voice->mLoopWrapPending)
-			voice->mLoopWrapIndex -= voice->mResampleBufferPos;
-		voice->mResampleBufferFill = 0;
-		voice->mResampleBufferPos = 0;
+			voice->mLoopWrapIndex -= shift;
+		voice->mResampleBufferFill -= shift;
+		voice->mResampleBufferPos -= shift;
 	}
 
 	// Determine how much space we have for new data

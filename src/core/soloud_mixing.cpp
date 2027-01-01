@@ -752,6 +752,7 @@ void Mixer::handleResampleRemainder(unsigned int i, float *src, float *dst, unsi
 {
 	using namespace ResamplingConstants;
 
+	const float *prev = src - 1;
 	double srcPos = srcPosition + i * stepSize;
 	for (; i < outputSamples; i++)
 	{
@@ -771,7 +772,7 @@ void Mixer::handleResampleRemainder(unsigned int i, float *src, float *dst, unsi
 		}
 		else // CATMULLROM_LOOKAHEAD
 		{
-			float p0 = (intPos >= 1) ? src[intPos - 1] : src[intPos];
+			float p0 = prev[intPos];
 			float p1 = src[intPos];
 			float p2 = (intPos + 1 < availableInput) ? src[intPos + 1] : p1;
 			float p3 = (intPos + 2 < availableInput) ? src[intPos + 2] : p1;

@@ -150,4 +150,79 @@ void testMixer()
 	soloud.deinit();
 }
 
+// Test that Catmull-Rom interpolates every sample from its actual neighbors, no matter how the output is split into blocks
+void testCatmullRom()
+{
+	const unsigned int backendSampleRate = 44100;
+	const unsigned int outputSamples = 20000;
+	const unsigned int maxMixSize = 1024;
+	const float tolerance = 0.0001f;
+	const double panGain = std::sqrt(0.5); // of a centered mono sound
+	float scratch[maxMixSize * 2];
+
+	SoLoud::Soloud soloud;
+	SoLoud::result res = soloud.init(0, BACKEND, backendSampleRate, 2048, 2);
+	CHECK_RES(res);
+	soloud.setMainResampler(SoLoud::Soloud::RESAMPLER_CATMULLROM);
+	soloud.setPostClipScaler(1.0f);
+
+	for (unsigned int sourceSampleRate : {96000u, 48000u, 32000u, 22050u, 8000u})
+	{
+		const double step = (double)sourceSampleRate / backendSampleRate;
+		// a tone high enough for neighboring samples to be far apart
+		std::vector<float> source((size_t)(outputSamples * step) + 2048);
+		for (size_t i = 0; i < source.size(); i++)
+			source[i] = 0.5f * (float)std::sin(i * 2.0);
+		SoLoud::Wav wav;
+		res = wav.loadRawWave(source.data(), (unsigned int)source.size(), (float)sourceSampleRate, 1, true, false);
+		CHECK_RES(res);
+
+		for (unsigned int mixSize : {maxMixSize, 512u, 333u, 7u})
+		{
+			soloud.play(wav);
+			double maxError = 0.0;
+			for (unsigned int done = 0; done + mixSize <= outputSamples; done += mixSize)
+			{
+				soloud.mix(scratch, mixSize);
+				for (unsigned int i = 0; i < mixSize; i++)
+				{
+					const double pos = (done + i) * step;
+					const size_t at = (size_t)pos;
+					const double t = pos - at;
+					const double p0 = at > 0 ? source[at - 1] : 0.0, p1 = source[at], p2 = source[at + 1], p3 = source[at + 2];
+					const double expected = 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+					maxError = std::max(maxError, std::abs(scratch[i * 2] - expected * panGain));
+				}
+			}
+			PRINTINFO("Catmull-Rom %u Hz, %u samples per mix: max error %g\n", sourceSampleRate, mixSize, maxError);
+			CHECK(maxError < tolerance);
+			soloud.stopAll();
+		}
+	}
+
+	// a constant signal stays constant while the time-stretch stage engages and is dropped again (at a tempo that gets the time-domain engine, as
+	// the phase vocoder doesn't keep it constant by itself)
+	std::vector<float> constant(backendSampleRate, 0.5f);
+	SoLoud::Wav wav;
+	res = wav.loadRawWave(constant.data(), (unsigned int)constant.size(), 8000.0f, 1, true, false);
+	CHECK_RES(res);
+	SoLoud::handle h = soloud.play(wav);
+	soloud.mix(scratch, 512);
+	float maxError = 0.0f;
+	for (float tempo : {1.5f, 1.0f})
+	{
+		soloud.setTempo(h, tempo);
+		for (unsigned int block = 0; block < 20; block++)
+		{
+			soloud.mix(scratch, 512);
+			for (unsigned int i = 0; i < 512; i++)
+				maxError = std::max(maxError, std::abs(scratch[i * 2] - 0.5f * (float)panGain));
+		}
+		PRINTINFO("Catmull-Rom over tempo %g: max error %g\n", tempo, maxError);
+	}
+	CHECK(maxError < 0.01f);
+
+	soloud.deinit();
+}
+
 // NOLINTEND(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
