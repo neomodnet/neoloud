@@ -45,9 +45,14 @@ __attribute__((noreturn)) static void fail(const char *aReason)
 
 // memory
 
+static void *tryAllocate(size_t aSize)
+{
+	return malloc(aSize ? aSize : 1);
+}
+
 static void *allocate(size_t aSize)
 {
-	void *data = malloc(aSize ? aSize : 1);
+	void *data = tryAllocate(aSize);
 	if (!data)
 		fail("out of memory");
 	return data;
@@ -55,16 +60,24 @@ static void *allocate(size_t aSize)
 
 // On top of malloc, because the functions for this differ between platforms and some have none. What malloc returned is stored right in
 // front of the aligned memory.
-static void *allocateAligned(size_t aSize, size_t aAlignment)
+static void *tryAllocateAligned(size_t aSize, size_t aAlignment)
 {
 	const size_t alignment = aAlignment < sizeof(void *) ? sizeof(void *) : aAlignment;
 	const size_t overhead = sizeof(void *) + alignment - 1;
-	if (aSize > SIZE_MAX - overhead)
-		fail("out of memory");
-	void *data = allocate(aSize + overhead);
+	void *data = aSize <= SIZE_MAX - overhead ? malloc(aSize + overhead) : NULL;
+	if (!data)
+		return NULL;
 	void **aligned = (void **)(((uintptr_t)data + overhead) & ~(uintptr_t)(alignment - 1));
 	aligned[-1] = data;
 	return aligned;
+}
+
+static void *allocateAligned(size_t aSize, size_t aAlignment)
+{
+	void *data = tryAllocateAligned(aSize, aAlignment);
+	if (!data)
+		fail("out of memory");
+	return data;
 }
 
 static void freeAligned(void *aData)
@@ -93,7 +106,10 @@ WEAK void _ZdaPvSt11align_val_t(void *aData, size_t aAlignment)
 	freeAligned(aData);
 }
 
-// operator new and new[], and the operator delete and delete[] that take a size. Their names contain the type behind size_t.
+// std::nothrow, an empty object which only selects the operators below that take one
+WEAK const char _ZSt7nothrow = 0;
+
+// operator new and new[], without and with std::nothrow, and the operator delete and delete[] that take a size. Their names contain the type behind size_t.
 #define SIZED_OPERATORS(SIZE_TYPE) \
 	WEAK void *_Znw##SIZE_TYPE(size_t aSize) \
 	{ \
@@ -110,6 +126,26 @@ WEAK void _ZdaPvSt11align_val_t(void *aData, size_t aAlignment)
 	WEAK void *_Zna##SIZE_TYPE##St11align_val_t(size_t aSize, size_t aAlignment) \
 	{ \
 		return allocateAligned(aSize, aAlignment); \
+	} \
+	WEAK void *_Znw##SIZE_TYPE##RKSt9nothrow_t(size_t aSize, const void *aNothrow) \
+	{ \
+		(void)aNothrow; \
+		return tryAllocate(aSize); \
+	} \
+	WEAK void *_Zna##SIZE_TYPE##RKSt9nothrow_t(size_t aSize, const void *aNothrow) \
+	{ \
+		(void)aNothrow; \
+		return tryAllocate(aSize); \
+	} \
+	WEAK void *_Znw##SIZE_TYPE##St11align_val_tRKSt9nothrow_t(size_t aSize, size_t aAlignment, const void *aNothrow) \
+	{ \
+		(void)aNothrow; \
+		return tryAllocateAligned(aSize, aAlignment); \
+	} \
+	WEAK void *_Zna##SIZE_TYPE##St11align_val_tRKSt9nothrow_t(size_t aSize, size_t aAlignment, const void *aNothrow) \
+	{ \
+		(void)aNothrow; \
+		return tryAllocateAligned(aSize, aAlignment); \
 	} \
 	WEAK void _ZdlPv##SIZE_TYPE(void *aData, size_t aSize) \
 	{ \
