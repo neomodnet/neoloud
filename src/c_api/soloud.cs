@@ -890,7 +890,7 @@ public class Soloud : SoloudObject
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Soloud_setMainResampler(IntPtr handle, Resampler resampler);
 
-	/// <summary>Set the main resampler</summary>
+	/// <summary>Set the main resampler. The default is RESAMPLER_SINC, or RESAMPLER_LINEAR if the library was built without SIMD.</summary>
 	public void SetMainResampler(Resampler resampler)
 	{
 		Soloud_setMainResampler(Handle, resampler);
@@ -1911,7 +1911,7 @@ public class Bus : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern Resampler Bus_getResampler(IntPtr handle);
 
-	/// <summary>Get current the resampler for this bus</summary>
+	/// <summary>Get the current resampler for this bus</summary>
 	public Resampler GetResampler()
 	{
 		return Bus_getResampler(Handle);
@@ -1920,7 +1920,7 @@ public class Bus : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Bus_setResampler(IntPtr handle, Resampler resampler);
 
-	/// <summary>Set the resampler for this bus</summary>
+	/// <summary>Set the resampler for this bus. The default is the same as for the main resampler, whatever that has been set to since.</summary>
 	public void SetResampler(Resampler resampler)
 	{
 		Bus_setResampler(Handle, resampler);

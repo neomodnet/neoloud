@@ -562,7 +562,7 @@ extern "C"
 	void Soloud_setGlobalVolume(Soloud *aSoloud, float aVolume);
 	// Set the post clip scaler value
 	void Soloud_setPostClipScaler(Soloud *aSoloud, float aScaler);
-	// Set the main resampler
+	// Set the main resampler. The default is RESAMPLER_SINC, or RESAMPLER_LINEAR if the library was built without SIMD.
 	void Soloud_setMainResampler(Soloud *aSoloud, unsigned int aResampler);
 	// Set the pause state
 	void Soloud_setPause(Soloud *aSoloud, unsigned int aVoiceHandle, int aPause);
@@ -786,9 +786,9 @@ extern "C"
 	float Bus_getApproximateVolume(Bus *aBus, unsigned int aChannel);
 	// Get number of immediate child voices to this bus
 	unsigned int Bus_getActiveVoiceCount(Bus *aBus);
-	// Get current the resampler for this bus
+	// Get the current resampler for this bus
 	unsigned int Bus_getResampler(Bus *aBus);
-	// Set the resampler for this bus
+	// Set the resampler for this bus. The default is the same as for the main resampler, whatever that has been set to since.
 	void Bus_setResampler(Bus *aBus, unsigned int aResampler);
 	// Set default volume for instances
 	void Bus_setVolume(Bus *aBus, float aVolume);

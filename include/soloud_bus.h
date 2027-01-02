@@ -87,9 +87,9 @@ public:
 	// Get number of immediate child voices to this bus
 	unsigned int getActiveVoiceCount();
 
-	// Get current the resampler for this bus
+	// Get the current resampler for this bus
 	unsigned int getResampler();
-	// Set the resampler for this bus
+	// Set the resampler for this bus. The default is the same as for the main resampler, whatever that has been set to since.
 	void setResampler(unsigned int aResampler);
 
 public:

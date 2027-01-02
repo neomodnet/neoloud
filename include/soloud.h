@@ -472,7 +472,7 @@ public:
 	void setGlobalVolume(float aVolume);
 	// Set the post clip scaler value
 	void setPostClipScaler(float aScaler);
-	// Set the main resampler
+	// Set the main resampler. The default is RESAMPLER_SINC, or RESAMPLER_LINEAR if the library was built without SIMD.
 	void setMainResampler(unsigned int aResampler);
 	// Set the pause state
 	void setPause(handle aVoiceHandle, bool aPause);

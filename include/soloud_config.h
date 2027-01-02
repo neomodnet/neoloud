@@ -75,9 +75,14 @@ extern "C" __declspec(dllimport) void __stdcall OutputDebugStringA(const char *s
 #define MAX_CHANNELS 8
 #endif
 
-// Default resampler for both main and bus mixers
+// Default resampler for both main and bus mixers. The sinc resampler is a lot slower than the others without SIMD.
+// The SIMD macros are only defined while building the library, so ask getMainResampler() or Bus::getResampler() for the default elsewhere.
 #ifndef SOLOUD_DEFAULT_RESAMPLER
+#if defined(SOLOUD_SUPPORT_SSE2) || defined(SOLOUD_SUPPORT_AVX2) || defined(SOLOUD_SUPPORT_NEON)
+#define SOLOUD_DEFAULT_RESAMPLER SoLoud::Soloud::RESAMPLER_SINC
+#else
 #define SOLOUD_DEFAULT_RESAMPLER SoLoud::Soloud::RESAMPLER_LINEAR
+#endif
 #endif
 
 //

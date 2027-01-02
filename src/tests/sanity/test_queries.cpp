@@ -226,6 +226,8 @@ void testAboveLimit(SoLoud::AudioSource &aSource, float aSpeed, bool aOnBus, dou
 	constexpr unsigned int BLOCKS = 24, LEAVES = 6, RETURNS = 12;
 	// louder than any step within the signal, but a lot less than its level
 	constexpr float CLICK = 0.03f;
+	// how far a loop that is crossfaded, which holds on to its last sample, can be from one that isn't
+	constexpr float LOOP_CROSSFADE = 0.05f;
 
 	// one source can only play on one object at a time
 	std::vector<float> ref(BLOCKS * BUF * 2), out(BLOCKS * BUF * 2);
@@ -276,11 +278,11 @@ void testAboveLimit(SoLoud::AudioSource &aSource, float aSpeed, bool aOnBus, dou
 	const auto at = [](std::vector<float> &aBuffer, unsigned int aBlock) { return &aBuffer[(size_t)aBlock * BUF * 2]; };
 	CHECK_BUF_SAME(at(ref, 0), at(out, 0), LEAVES * BUF * 2);
 	CHECK_BUF_ZERO(at(out, LEAVES + settle), (int)((RETURNS - LEAVES - settle) * BUF * 2));
-	// where a loop is crossfaded depends on how much is read at once
+	// whether a loop is crossfaded depends on how much is read at once
 	float worstDifference = 0.0f;
 	for (size_t i = (size_t)(RETURNS + settle) * BUF * 2; i < out.size(); i++)
 		worstDifference = std::max(worstDifference, std::abs(out[i] - ref[i]));
-	CHECK(worstDifference < (aLoopLength > 0.0 ? CLICK : 0.00001f));
+	CHECK(worstDifference < (aLoopLength > 0.0 ? LOOP_CROSSFADE : 0.00001f));
 	soloud.deinit();
 	alone.deinit();
 }
