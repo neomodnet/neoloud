@@ -16,6 +16,9 @@
 //   - files are read through SoLoud::File (soloud_file_hack_on.h), which is limited to 32-bit offsets
 //   - files with empty codebooks can be loaded
 //   - files with pages on which no packet ends can be loaded
+//   - empty packets are ignored like in libvorbis (files by "avc" encoders are full of them)
+//   - the length and the positions to seek to are relative to the first sample, for files that were cut out of a longer stream
+//   - the position is right for files that start with a long block which expects a short one before it
 //   - the CRC table is constant, so that opening files from several threads at once has nothing to initialize
 //   - the functions that open a file also report VORBIS_outofmem if their last allocation failed
 //   - the lengths of the vendor string and the comments have to fit into the file
@@ -861,6 +864,7 @@ struct stb_vorbis
    Mode mode_config[64];  // varies
 
    int64 total_samples;
+   int64 start_offset; // position of the first sample, which isn't 0 if the stream was cut out of a longer one
 
   // decode buffer
    float *channel_buffers[STB_VORBIS_MAX_CHANNELS];
@@ -1549,9 +1553,9 @@ static int start_page_no_capturepattern(vorb *f)
    f->end_seg_with_known_loc = -2;
    if (loc != ~(uint64)0) {
       int i;
-      // determine which packet is the last one that will complete
+      // determine which packet is the last one that will complete. empty ones don't count, they aren't decoded
       for (i=f->segment_count-1; i >= 0; --i)
-         if (f->segments[i] < 255)
+         if (f->segments[i] < 255 && (f->segments[i] > 0 || (i > 0 ? f->segments[i-1] == 255 : f->page_flag & PAGEFLAG_continued_packet)))
             break;
       // 'i' is now the index of the _last_ segment of a packet that ends
       if (i >= 0) {
@@ -3195,8 +3199,8 @@ static int vorbis_decode_initial(vorb *f, int *p_left_start, int *p_left_end, in
    if (f->eof) return FALSE;
    if (!maybe_start_packet(f))
       return FALSE;
-   // check packet type
-   if (get_bits(f,1) != 0) {
+   // check packet type (empty packets have none, and are ignored like in libvorbis)
+   if (get_bits(f,1) != 0 || f->valid_bits < 0) {
       if (IS_PUSH_MODE(f))
          return error(f,VORBIS_bad_packet_type);
       while (EOP != get8_packet(f));
@@ -3447,7 +3451,8 @@ static int vorbis_decode_packet_rest(vorb *f, int *len, Mode *m, int left_start,
       // this isn't to spec, but spec would require us to read ahead
       // and decode the size of all current frames--could be done,
       // but presumably it's not a commonly used feature
-      f->current_loc = -n2; // start of first frame is positioned for discard
+      // (the overlap with a previous block isn't counted, there is none)
+      f->current_loc = f->start_offset + left_start - n2; // start of first frame is positioned for discard
       // we might have to discard samples "from" the next frame too,
       // if we're lapping a large block then a small at the start?
       f->discard_samples_deferred = n - right_end;
@@ -4874,6 +4879,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, stb_vorbis_int64 sample_number)
    stream_length = stb_vorbis_stream_length_in_samples64(f);
    if (stream_length == 0)            return error(f, VORBIS_seek_without_length);
    if (sample_number > stream_length) return error(f, VORBIS_seek_invalid);
+   sample_number += f->start_offset;
 
    // this is the maximum difference between the window-center (which is the
    // actual granule position value), and the right-start (which the spec
@@ -5058,6 +5064,7 @@ int stb_vorbis_seek_frame64(stb_vorbis *f, stb_vorbis_int64 sample_number)
    // fast page-level search
    if (!seek_to_sample_coarse(f, sample_number))
       return 0;
+   sample_number += f->start_offset;
 
    if (!f->current_loc_valid || f->current_loc > sample_number) return error(f, VORBIS_seek_failed);
 
@@ -5084,7 +5091,7 @@ int stb_vorbis_seek_frame64(stb_vorbis *f, stb_vorbis_int64 sample_number)
    }
    // the next frame should start with the sample
    if (f->current_loc != sample_number) return error(f, VORBIS_seek_failed);
-   f->current_playback_loc = sample_number;
+   f->current_playback_loc = sample_number - f->start_offset;
    return 1;
 }
 
@@ -5099,6 +5106,7 @@ int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
       f->current_playback_loc_valid = FALSE;
       return 0;
    }
+   sample_number += f->start_offset;
 
    if (sample_number != f->current_loc) {
       int n;
@@ -5113,7 +5121,7 @@ int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
    }
 
    f->current_playback_loc_valid = TRUE;
-   f->current_playback_loc = sample_number;
+   f->current_playback_loc = sample_number - f->start_offset;
 
    return 1;
 }
@@ -5135,6 +5143,53 @@ unsigned int stb_vorbis_stream_length_in_samples(stb_vorbis *f)
    return (unsigned int) ret;
 }
 
+// find out at which position the stream starts, by comparing the first known position with the number of samples up to there.
+// like in libvorbisfile, it starts at 0 if there are more samples than that
+static int64 find_start_offset(stb_vorbis *f)
+{
+   ProbedPage page;
+   int64 samples = 0;
+   int i, mode, block = 0, prev_block = 0, in_packet = FALSE;
+
+   page.page_end = f->first_audio_page_offset;
+   for (;;) {
+      uint8 header[27], lacing[255];
+      int64 loc;
+
+      set_file_offset(f, page.page_end);
+      if (!get_seek_page_info(f, &page)) return 0;
+      getn(f, header, 27);
+      getn(f, lacing, header[26]);
+
+      loc = page.page_start + 27 + header[26];
+      for (i=0; i < header[26]; ++i) {
+         if (!in_packet && lacing[i] > 0) {
+            // audio packets start with a 0 bit, which is followed by the mode
+            set_file_offset(f, loc);
+            mode = get8(f);
+            if (!(mode & 1)) {
+               mode = (mode >> 1) & ((1 << ilog(f->mode_count-1)) - 1);
+               if (mode >= f->mode_count) return 0;
+               block = f->blocksize[f->mode_config[mode].blockflag];
+            }
+         }
+         in_packet = lacing[i] == 255;
+         if (!in_packet && block) {
+            // the first one only provides the overlap for the second one
+            if (prev_block) samples += (prev_block + block) >> 2;
+            prev_block = block;
+            block = 0;
+         }
+         loc += lacing[i];
+      }
+
+      // the position of a page is the one after the last packet that ends on it
+      if (prev_block && page.last_decoded_sample != SAMPLE_unknown)
+         return page.last_decoded_sample > samples ? page.last_decoded_sample - samples : 0;
+   }
+}
+
+// this is measured from the first sample that is decoded, and so are the positions to seek to
 stb_vorbis_int64 stb_vorbis_stream_length_in_samples64(stb_vorbis *f)
 {
    unsigned int restore_offset, previous_safe;
@@ -5202,10 +5257,13 @@ stb_vorbis_int64 stb_vorbis_stream_length_in_samples64(stb_vorbis *f)
       f->p_last.page_end   = end;
       f->p_last.last_decoded_sample = (int64) total;
 
+      f->start_offset = find_start_offset(f);
+      if (f->start_offset >= f->total_samples) f->start_offset = 0;
+
      done:
       set_file_offset(f, restore_offset);
    }
-   return f->total_samples == SAMPLE_unknown ? 0 : f->total_samples;
+   return f->total_samples == SAMPLE_unknown ? 0 : f->total_samples - f->start_offset;
 }
 
 float stb_vorbis_stream_length_in_seconds(stb_vorbis *f)
