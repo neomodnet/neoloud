@@ -27,7 +27,7 @@ freely, subject to the following restrictions:
 
 #include <string>
 
-#if defined(WITH_FFMPEG) && __has_include(<libavcodec/avcodec.h>) && (defined(WITH_SDL3) || ((defined(_WIN32) || defined(_WIN64)) || defined(__linux__)))
+#if defined(WITH_FFMPEG)
 
 extern "C"
 {
@@ -40,6 +40,14 @@ extern "C"
 #include <libavutil/samplefmt.h>
 #include <libswresample/swresample.h>
 }
+
+// The libraries are loaded at runtime, but struct fields are accessed at the offsets from these headers. Other major versions can have a
+// different layout than the libraries which we load, even if they compile. (CMake also compiles this header to check if FFmpeg is usable.)
+#define OLDEST_SUPPORTED_AVCODEC_MAJOR 61
+#define NEWEST_SUPPORTED_AVCODEC_MAJOR 63
+#if LIBAVCODEC_VERSION_MAJOR < OLDEST_SUPPORTED_AVCODEC_MAJOR || LIBAVCODEC_VERSION_MAJOR > NEWEST_SUPPORTED_AVCODEC_MAJOR
+#error "unsupported FFmpeg header version"
+#endif
 
 namespace SoLoud::FFmpeg::FFmpegLoader::FFmpegFuncs
 {

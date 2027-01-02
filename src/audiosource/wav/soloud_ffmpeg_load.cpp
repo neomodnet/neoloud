@@ -22,8 +22,7 @@ freely, subject to the following restrictions:
    distribution.
 */
 
-#if defined(WITH_FFMPEG) && __has_include(<libavcodec/avcodec.h>) && (defined(WITH_SDL3) || ((defined(_WIN32) || defined(_WIN64)) || defined(__linux__)))
-#pragma message("building with ffmpeg support")
+#if defined(WITH_FFMPEG)
 
 #include <array>
 #include <cstddef>
@@ -291,6 +290,7 @@ bool init_internal(std::string &errorDetails)
 		.bare_libname = #libname, .libhandle_ref = &s_lib##libname, .libversion = (ver) \
 	}
 	// Versions of FFmpeg libraries which expose an API that's compatible with what we actually need (tested working),
+	// the range of header versions allowed by soloud_ffmpeg_load.h has to match these
 	const std::array<std::array<FFmpegFuncset, 4>, 3> supported_ffmpeg_version_sets{
 	    {{
 	         // FFmpeg 9.0
@@ -407,7 +407,6 @@ LibraryRef::~LibraryRef()
 } // namespace SoLoud::FFmpeg
 
 #else
-#pragma message("building without ffmpeg support")
 
 #include "soloud_ffmpeg.h"
 

@@ -15,12 +15,15 @@ option(SOLOUD_TESTS "Build test executables" OFF)
 option(SOLOUD_EXAMPLES "Build the C++ examples" OFF)
 option(SOLOUD_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(SOLOUD_TSAN "Enable ThreadSanitizer and UndefinedBehaviorSanitizer" OFF)
-option(SOLOUD_WITH_SDL3 "Try to find and use the SDL3 library as an audio playback backend" ON)
-option(SOLOUD_WITH_LIBMPG123 "Try to find and use the libmpg123 library for mp3 decoding" ON)
-option(SOLOUD_WITH_FFMPEG "Look for FFmpeg headers and try to use it at runtime" ON)
 option(SOLOUD_WITH_SSE2 "Enable SSE2 SIMD optimizations" ON)
 option(SOLOUD_WITH_AVX2 "Enable AVX2 SIMD optimizations" ON)
 option(SOLOUD_WITH_ASIO "Build the ASIO backend (Windows only, needs the Steinberg ASIO SDK headers)" OFF)
+
+# optional dependencies: AUTO uses them if they are found, ON fails if they aren't
+set(SOLOUD_WITH_SDL3 AUTO CACHE STRING "Use the SDL3 library as an audio playback backend (AUTO, ON or OFF)")
+set(SOLOUD_WITH_LIBMPG123 AUTO CACHE STRING "Use the libmpg123 library for mp3 decoding (AUTO, ON or OFF)")
+set(SOLOUD_WITH_FFMPEG AUTO CACHE STRING "Build with the FFmpeg headers and try to use it at runtime (AUTO, ON or OFF)")
+set_property(CACHE SOLOUD_WITH_SDL3 SOLOUD_WITH_LIBMPG123 SOLOUD_WITH_FFMPEG PROPERTY STRINGS AUTO ON OFF)
 
 # check for conflicting sanitizer options
 if(SOLOUD_ASAN AND SOLOUD_TSAN)
@@ -28,7 +31,8 @@ if(SOLOUD_ASAN AND SOLOUD_TSAN)
 endif()
 
 if(SOLOUD_WITH_ASIO AND NOT WIN32)
-    message(FATAL_ERROR "SOLOUD_WITH_ASIO is only supported on Windows")
+    message(WARNING "SOLOUD_WITH_ASIO is only supported on Windows, disabling it")
+    set(SOLOUD_WITH_ASIO OFF)
 endif()
 
 # set default build type if none specified
@@ -36,6 +40,21 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the type of build." FORCE)
     set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
 endif()
+
+include(CheckCXXCompilerFlag)
+include(CheckCXXSourceCompiles)
+
+# turns an enabled (AUTO or ON) dependency option into ON or OFF, depending on whether the dependency was found
+function(soloud_resolve_dependency OPTION_NAME FOUND MISSING_MESSAGE)
+    if(FOUND)
+        set(${OPTION_NAME} ON PARENT_SCOPE)
+    elseif("${${OPTION_NAME}}" STREQUAL "AUTO")
+        message(STATUS "${MISSING_MESSAGE}, building without it")
+        set(${OPTION_NAME} OFF PARENT_SCOPE)
+    else()
+        message(FATAL_ERROR "${MISSING_MESSAGE}, but ${OPTION_NAME} is ${${OPTION_NAME}}. Install it, or set ${OPTION_NAME} to AUTO or OFF.")
+    endif()
+endfunction()
 
 # find optional dependencies
 find_package(PkgConfig QUIET)
@@ -53,10 +72,7 @@ if(SOLOUD_WITH_SDL3)
             message(STATUS "Found SDL3 ${SDL3_VERSION} (pkg-config)")
         endif()
     endif()
-endif()
-
-if(SOLOUD_WITH_SDL3 AND NOT SOLOUD_SDL3_TARGET)
-    message(FATAL_ERROR "SOLOUD_WITH_SDL3 but SDL3 not found! Disable SDL3 integration or install the dependency.")
+    soloud_resolve_dependency(SOLOUD_WITH_SDL3 "${SOLOUD_SDL3_TARGET}" "SDL3 not found")
 endif()
 
 # check for libmpg123
@@ -72,10 +88,37 @@ if(SOLOUD_WITH_LIBMPG123)
             message(STATUS "Found libmpg123 ${MPG123_VERSION} (pkg-config)")
         endif()
     endif()
+    soloud_resolve_dependency(SOLOUD_WITH_LIBMPG123 "${SOLOUD_MPG123_TARGET}" "libmpg123 not found")
 endif()
 
-if(SOLOUD_WITH_LIBMPG123 AND NOT SOLOUD_MPG123_TARGET)
-    message(FATAL_ERROR "SOLOUD_WITH_LIBMPG123 but libmpg123 not found! Disable libmpg123 integration or install the dependency.")
+# check for compatible ffmpeg headers, and for a way to load the libraries at runtime
+function(soloud_check_ffmpeg)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    list(APPEND CMAKE_REQUIRED_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src/audiosource/wav)
+    list(APPEND CMAKE_REQUIRED_DEFINITIONS -DWITH_FFMPEG)
+    if(SOLOUD_WITH_SDL3)
+        list(APPEND CMAKE_REQUIRED_DEFINITIONS -DWITH_SDL3)
+    endif()
+    # the headers may only be visible through the include directories of the other dependencies (e.g. with homebrew)
+    foreach(DEPENDENCY_TARGET ${SOLOUD_SDL3_TARGET} ${SOLOUD_MPG123_TARGET})
+        get_target_property(DEPENDENCY_IMPORTED ${DEPENDENCY_TARGET} IMPORTED)
+        if(DEPENDENCY_IMPORTED) # try_compile rejects targets which are part of the same build
+            list(APPEND CMAKE_REQUIRED_LIBRARIES ${DEPENDENCY_TARGET})
+        endif()
+    endforeach()
+    unset(SOLOUD_FFMPEG_USABLE CACHE) # check again each time, the headers could have been installed since
+    check_cxx_source_compiles("
+        #if !defined(WITH_SDL3) && !defined(_WIN32) && !defined(__linux__)
+        #error no way to load FFmpeg
+        #endif
+        #include <soloud_ffmpeg_load.h>
+        int main() { return 0; }
+    " SOLOUD_FFMPEG_USABLE)
+endfunction()
+
+if(SOLOUD_WITH_FFMPEG)
+    soloud_check_ffmpeg()
+    soloud_resolve_dependency(SOLOUD_WITH_FFMPEG "${SOLOUD_FFMPEG_USABLE}" "Compatible FFmpeg headers (or SDL3, which loads FFmpeg outside of Windows and Linux) not found")
 endif()
 
 # collect source files
@@ -132,10 +175,6 @@ set(SOLOUD_SOURCES
     ${SOLOUD_VENDORED_SOURCES}
     src/c_api/soloud_c.cpp # the c api, which the c# bindings import from the shared library
 )
-
-
-include(CheckCXXCompilerFlag)
-include(CheckCXXSourceCompiles)
 
 # Collect SIMD definitions to apply later
 set(SOLOUD_SIMD_DEFINITIONS "")
@@ -513,5 +552,6 @@ message(STATUS "  ThreadSanitizer: ${SOLOUD_TSAN}")
 message(STATUS "  SDL3 support: ${SOLOUD_WITH_SDL3}")
 message(STATUS "  libmpg123 support: ${SOLOUD_WITH_LIBMPG123}")
 message(STATUS "  ffmpeg support: ${SOLOUD_WITH_FFMPEG}")
+message(STATUS "  ASIO support: ${SOLOUD_WITH_ASIO}")
 message(STATUS "  SSE2 SIMD: ${COMPILER_SUPPORTS_SSE2}")
 message(STATUS "  AVX2 SIMD: ${COMPILER_SUPPORTS_AVX2}")

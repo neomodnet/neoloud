@@ -50,11 +50,11 @@ public:
 };
 } // namespace SoLoud::FFmpeg
 
-// only try to build with ffmpeg support IFF:
+// CMake only defines WITH_FFMPEG if:
 //   - we want the feature
-//   - we have some ffmpeg header (avcodec.h)
+//   - we have compatible ffmpeg headers (see soloud_ffmpeg_load.h)
 //   - we're either building with SDL3 support (for a generic dynamic loading implementation), or windows/linux (custom dynamic loading implementation)
-#if defined(WITH_FFMPEG) && __has_include(<libavcodec/avcodec.h>) && (defined(WITH_SDL3) || ((defined(_WIN32) || defined(_WIN64)) || defined(__linux__)))
+#if defined(WITH_FFMPEG)
 
 #include "soloud_config.h"
 
