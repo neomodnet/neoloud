@@ -320,9 +320,6 @@ void soloud_miniaudio_notification_callback(const ma_device_notification *pNotif
 result miniaudio_get_device_latency(Soloud *aSoloud, unsigned int *pLatencyFrames, unsigned int *pCallbackFrames)
 {
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
-	if (!data)
-		return INVALID_PARAMETER;
-
 	return data->latency.get(pLatencyFrames, pCallbackFrames) ? SO_NO_ERROR : NOT_IMPLEMENTED;
 }
 
@@ -381,45 +378,42 @@ void soloud_miniaudio_audiomixer(ma_device *pDevice, void *pOutput, const void *
 void soloud_miniaudio_deinit(Soloud *aSoloud)
 {
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
-	if (data)
+	// mark as invalid to prevent any ongoing background operations from interfering
+	data->deviceValid.store(false);
+
+	data->latency.stop();
+
+	// stop and uninitialize device
 	{
-		// mark as invalid to prevent any ongoing background operations from interfering
-		data->deviceValid.store(false);
-
-		data->latency.stop();
-
-		// stop and uninitialize device
+		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
+		if (data->deviceInitialized)
 		{
-			std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
-			if (data->deviceInitialized)
-			{
-				ma_device_stop(&data->device);
-				ma_device_uninit(&data->device);
-				data->deviceInitialized = false;
-			}
-
-			if (data->contextInitialized)
-			{
-				ma_context_uninit(&data->context);
-				data->contextInitialized = false;
-			}
+			ma_device_stop(&data->device);
+			ma_device_uninit(&data->device);
+			data->deviceInitialized = false;
 		}
 
-		if (data->logInitialized)
+		if (data->contextInitialized)
 		{
-			ma_log_uninit(&data->log);
-			data->logInitialized = false;
+			ma_context_uninit(&data->context);
+			data->contextInitialized = false;
 		}
-
-		delete data;
-		aSoloud->mBackendData = nullptr;
 	}
+
+	if (data->logInitialized)
+	{
+		ma_log_uninit(&data->log);
+		data->logInitialized = false;
+	}
+
+	delete data;
+	aSoloud->mBackendData = nullptr;
 }
 
 result soloud_miniaudio_pause(Soloud *aSoloud)
 {
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
-	if (data && data->deviceInitialized)
+	if (data->deviceInitialized)
 	{
 		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		if (data->deviceInitialized)
@@ -435,7 +429,7 @@ result soloud_miniaudio_pause(Soloud *aSoloud)
 result soloud_miniaudio_resume(Soloud *aSoloud)
 {
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
-	if (data && data->deviceInitialized)
+	if (data->deviceInitialized)
 	{
 		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		if (data->deviceInitialized)
@@ -451,9 +445,6 @@ result soloud_miniaudio_resume(Soloud *aSoloud)
 bool miniaudio_is_device_lost(Soloud *aSoloud)
 {
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
-	if (!data)
-		return false;
-
 	// the device only stops on its own when the backend lost it (unplugged, disabled, or errored out); miniaudio restarts it by itself if it comes back
 	std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 	return data->deviceInitialized && !data->paused && SL_MA_DEVICE_STOPPED(data->device);
@@ -681,7 +672,7 @@ result enumerate_context_devices(ma_context *pContext, SL_MA_BACKEND_TYPE backen
 result miniaudio_get_current_device_info(Soloud *aSoloud, DeviceInfo *pDeviceInfo)
 {
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
-	if (!data || !data->hasCurrentDeviceInfo)
+	if (!data->hasCurrentDeviceInfo)
 		return INVALID_PARAMETER;
 
 	// determine share mode from device config
@@ -695,7 +686,7 @@ result miniaudio_get_current_device_info(Soloud *aSoloud, DeviceInfo *pDeviceInf
 result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 {
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
-	if (!data || !data->contextInitialized)
+	if (!data->contextInitialized)
 		return INVALID_PARAMETER;
 
 	// lock device mutex

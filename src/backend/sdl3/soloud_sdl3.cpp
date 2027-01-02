@@ -195,43 +195,40 @@ void soloud_sdl3_stream_callback(void *pUserData, SDL_AudioStream *stream, int a
 void soloud_sdl3_deinit(SoLoud::Soloud *aSoloud)
 {
 	auto *data = static_cast<SDL3Data *>(aSoloud->mBackendData);
-	if (data)
+	data->deviceValid.store(false);
+
 	{
-		data->deviceValid.store(false);
+		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 
+		if (data->streamInitialized)
 		{
-			std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
-
-			if (data->streamInitialized)
-			{
-				SDL_DestroyAudioStream(data->audioStream);
-				data->audioStream = nullptr;
-				data->streamInitialized = false;
-			}
-
-			if (data->deviceInitialized)
-			{
-				SDL_CloseAudioDevice(data->deviceID);
-				data->deviceID = 0;
-				data->deviceInitialized = false;
-			}
+			SDL_DestroyAudioStream(data->audioStream);
+			data->audioStream = nullptr;
+			data->streamInitialized = false;
 		}
 
-		if (data->weInitSDLAudio && SDL_WasInit(SDL_INIT_AUDIO))
+		if (data->deviceInitialized)
 		{
-			SDL_QuitSubSystem(SDL_INIT_AUDIO);
-			data->weInitSDLAudio = false;
+			SDL_CloseAudioDevice(data->deviceID);
+			data->deviceID = 0;
+			data->deviceInitialized = false;
 		}
-
-		delete data;
-		aSoloud->mBackendData = nullptr;
 	}
+
+	if (data->weInitSDLAudio && SDL_WasInit(SDL_INIT_AUDIO))
+	{
+		SDL_QuitSubSystem(SDL_INIT_AUDIO);
+		data->weInitSDLAudio = false;
+	}
+
+	delete data;
+	aSoloud->mBackendData = nullptr;
 }
 
 result soloud_sdl3_pause(SoLoud::Soloud *aSoloud)
 {
 	auto *data = static_cast<SDL3Data *>(aSoloud->mBackendData);
-	if (data && data->deviceInitialized)
+	if (data->deviceInitialized)
 	{
 		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		if (data->deviceInitialized)
@@ -251,7 +248,7 @@ result soloud_sdl3_pause(SoLoud::Soloud *aSoloud)
 result soloud_sdl3_resume(SoLoud::Soloud *aSoloud)
 {
 	auto *data = static_cast<SDL3Data *>(aSoloud->mBackendData);
-	if (data && data->deviceInitialized)
+	if (data->deviceInitialized)
 	{
 		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		if (data->deviceInitialized)
@@ -557,7 +554,7 @@ result fill_device_list(Soloud *aSoloud)
 result sdl3_get_current_device(Soloud *aSoloud, DeviceInfo *pDeviceInfo)
 {
 	auto *data = static_cast<SDL3Data *>(aSoloud->mBackendData);
-	if (!data || !data->hasCurrentDeviceInfo)
+	if (!data->hasCurrentDeviceInfo)
 		return INVALID_PARAMETER;
 
 	*pDeviceInfo = data->currentDeviceInfo;
@@ -567,9 +564,6 @@ result sdl3_get_current_device(Soloud *aSoloud, DeviceInfo *pDeviceInfo)
 result sdl3_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 {
 	auto *data = static_cast<SDL3Data *>(aSoloud->mBackendData);
-	if (!data)
-		return INVALID_PARAMETER;
-
 	// determine target device ID
 	SDL_AudioDeviceID targetDeviceID;
 	if (!deviceIdentifier || strlen(deviceIdentifier) == 0)
