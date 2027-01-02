@@ -11,8 +11,21 @@
 //
 //   See end of file for license information.
 //
-// Modified for SoLoud: running out of memory while reading the comments doesn't make vorbis_deinit() access a list that isn't there, or entries
-// that haven't been initialized, and the functions that open a file also report VORBIS_outofmem if their last allocation failed.
+// Modified for SoLoud:
+//
+//   - files are read through SoLoud::File (soloud_file_hack_on.h)
+//   - files with empty codebooks can be loaded
+//   - the CRC table is constant, so that opening files from several threads at once has nothing to initialize
+//   - set_file_offset() checks the offset without overflowing a pointer
+//   - vorbis_deinit() doesn't access missing or uninitialized comments after running out of memory
+//   - the functions that open a file also report VORBIS_outofmem if their last allocation failed
+//   - allocation sizes aren't truncated to int
+//   - the lengths of the vendor string and the comments have to fit into the file
+//   - the size of codebooks is limited like in libvorbis
+//   - mappings have space for all 16 submaps
+//   - decoding from an empty sparse codebook fails instead of crashing
+//   - seeking fails if the positions in the file are inconsistent, instead of relying on assertions
+//   - errors don't leak the temporary memory of codebooks
 //
 // Limitations:
 //
@@ -760,8 +773,8 @@ typedef struct
    uint16 coupling_steps;
    MappingChannel *chan;
    uint8  submaps;
-   uint8  submap_floor[15]; // varies
-   uint8  submap_residue[15]; // varies
+   uint8  submap_floor[16]; // varies
+   uint8  submap_residue[16]; // varies
 } Mapping;
 
 typedef struct
@@ -889,6 +902,8 @@ struct stb_vorbis
    uint32 acc;
    int valid_bits;
    int packet_bytes;
+   uint8 *sparse_lengths; // temporary memory of the codebook being read, here so that vorbis_deinit() frees it after an error
+   uint32 *sparse_values;
    int end_seg_with_known_loc;
    uint32 known_loc_for_packet;
    int discard_samples_deferred;
@@ -952,9 +967,11 @@ static void *make_block_array(void *mem, int count, int size)
    return p;
 }
 
-static void *setup_malloc(vorb *f, int sz)
+static void *setup_malloc(vorb *f, size_t size)
 {
-   sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
+   int sz;
+   if (size > INT_MAX - 7) return NULL;
+   sz = ((int) size+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    f->setup_memory_required += sz;
    if (f->alloc.alloc_buffer) {
       void *p = (char *) f->alloc.alloc_buffer + f->setup_offset;
@@ -972,15 +989,17 @@ static void setup_free(vorb *f, void *p)
    free(p);
 }
 
-static void *setup_temp_malloc(vorb *f, int sz)
+static void *setup_temp_malloc(vorb *f, size_t size)
 {
-   sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
+   int sz;
+   if (size > INT_MAX - 7) return NULL;
+   sz = ((int) size+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    if (f->alloc.alloc_buffer) {
       if (f->temp_offset - sz < f->setup_offset) return NULL;
       f->temp_offset -= sz;
       return (char *) f->alloc.alloc_buffer + f->temp_offset;
    }
-   return malloc(sz);
+   return malloc(sz ? sz : 1);
 }
 
 static void setup_temp_free(vorb *f, void *p, int sz)
@@ -1612,10 +1631,20 @@ static int get32_packet(vorb *f)
 {
    uint32 x;
    x = get8_packet(f);
-   x += get8_packet(f) << 8;
-   x += get8_packet(f) << 16;
+   x += (uint32) get8_packet(f) << 8;
+   x += (uint32) get8_packet(f) << 16;
    x += (uint32) get8_packet(f) << 24;
    return x;
+}
+
+// read the length of something in the packet, which takes at least 'size' bytes per unit, and has to fit into the rest of the stream.
+// returns -1 if it doesn't
+static int get_length_packet(vorb *f, int size)
+{
+   uint32 len = (uint32) get32_packet(f);
+   uint32 left = USE_MEMORY(f) ? (uint32) (f->stream_end - f->stream) : f->stream_len;
+   if (IS_PUSH_MODE(f)) left = INT_MAX-1; // there can be more to come
+   return len <= left / size && len < INT_MAX ? (int) len : -1;
 }
 
 static void flush_packet(vorb *f)
@@ -1782,7 +1811,7 @@ static int codebook_decode_scalar(vorb *f, Codebook *c)
 
 #define DECODE(var,f,c)                                       \
    DECODE_RAW(var,f,c)                                        \
-   if (c->sparse) var = c->sorted_values[var];
+   if (c->sparse && var >= 0) var = c->sorted_values[var];
 
 #ifndef STB_VORBIS_DIVIDES_IN_CODEBOOK
   #define DECODE_VQ(var,f,c)   DECODE_RAW(var,f,c)
@@ -3678,7 +3707,8 @@ static int start_decoder(vorb *f)
    for (i=0; i < 6; ++i) header[i] = get8_packet(f);
    if (!vorbis_validate(header))                    return error(f, VORBIS_invalid_setup);
    //file vendor
-   len = get32_packet(f);
+   len = get_length_packet(f, 1);
+   if (len < 0)                                     return error(f, VORBIS_invalid_setup);
    f->vendor = (char*)setup_malloc(f, sizeof(char) * (len+1));
    if (f->vendor == NULL)                           return error(f, VORBIS_outofmem);
    for(i=0; i < len; ++i) {
@@ -3686,8 +3716,10 @@ static int start_decoder(vorb *f)
    }
    f->vendor[len] = (char)'\0';
    //user comments
-   f->comment_list_length = get32_packet(f);
    f->comment_list = NULL;
+   len = get_length_packet(f, 4); // each has a length of its own
+   if (len < 0)                                     return error(f, VORBIS_invalid_setup);
+   f->comment_list_length = len;
    if (f->comment_list_length > 0)
    {
       f->comment_list = (char**) setup_malloc(f, sizeof(char*) * (f->comment_list_length));
@@ -3699,7 +3731,8 @@ static int start_decoder(vorb *f)
    }
 
    for(i=0; i < f->comment_list_length; ++i) {
-      len = get32_packet(f);
+      len = get_length_packet(f, 1);
+      if (len < 0)                                  return error(f, VORBIS_invalid_setup);
       f->comment_list[i] = (char*)setup_malloc(f, sizeof(char) * (len+1));
       if (f->comment_list[i] == NULL)               return error(f, VORBIS_outofmem);
 
@@ -3766,9 +3799,11 @@ static int start_decoder(vorb *f)
       c->sparse = ordered ? 0 : get_bits(f,1);
 
       if (c->dimensions == 0 && c->entries != 0)    return error(f, VORBIS_invalid_setup);
+      // also keeps entries * dimensions far from overflowing
+      if (ilog(c->dimensions) + ilog(c->entries) > 24) return error(f, VORBIS_invalid_setup);
 
       if (c->sparse)
-         lengths = (uint8 *) setup_temp_malloc(f, c->entries);
+         lengths = f->sparse_lengths = (uint8 *) setup_temp_malloc(f, c->entries);
       else
          lengths = c->codeword_lengths = (uint8 *) setup_malloc(f, c->entries);
 
@@ -3809,6 +3844,7 @@ static int start_decoder(vorb *f)
          if (c->codeword_lengths == NULL) return error(f, VORBIS_outofmem);
          memcpy(c->codeword_lengths, lengths, c->entries);
          setup_temp_free(f, lengths, c->entries); // note this is only safe if there have been no intervening temp mallocs!
+         f->sparse_lengths = NULL;
          lengths = c->codeword_lengths;
          c->sparse = 0;
       }
@@ -3839,7 +3875,7 @@ static int start_decoder(vorb *f)
             if (!c->codeword_lengths)           return error(f, VORBIS_outofmem);
             c->codewords = (uint32 *) setup_temp_malloc(f, sizeof(*c->codewords) * c->sorted_entries);
             if (!c->codewords)                  return error(f, VORBIS_outofmem);
-            values = (uint32 *) setup_temp_malloc(f, sizeof(*values) * c->sorted_entries);
+            values = f->sparse_values = (uint32 *) setup_temp_malloc(f, sizeof(*values) * c->sorted_entries);
             if (!values)                        return error(f, VORBIS_outofmem);
          }
          size = c->entries + (sizeof(*c->codewords) + sizeof(*values)) * c->sorted_entries;
@@ -3848,7 +3884,6 @@ static int start_decoder(vorb *f)
       }
 
       if (!compute_codewords(c, lengths, c->entries, values)) {
-         if (c->sparse) setup_temp_free(f, values, 0);
          return error(f, VORBIS_invalid_setup);
       }
 
@@ -3869,6 +3904,8 @@ static int start_decoder(vorb *f)
          setup_temp_free(f, values, sizeof(*values)*c->sorted_entries);
          setup_temp_free(f, c->codewords, sizeof(*c->codewords)*c->sorted_entries);
          setup_temp_free(f, lengths, c->entries);
+         f->sparse_lengths = NULL;
+         f->sparse_values = NULL;
          c->codewords = NULL;
       }
 
@@ -4241,6 +4278,8 @@ static void vorbis_deinit(stb_vorbis *p)
    int i,j;
 
    setup_free(p, p->vendor);
+   setup_free(p, p->sparse_lengths);
+   setup_free(p, p->sparse_values);
    for (i=0; i < p->comment_list_length; ++i) {
       setup_free(p, p->comment_list[i]);
    }
@@ -4758,7 +4797,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, uint32 sample_number)
    }
 
    right = f->p_last;
-   assert(right.last_decoded_sample != ~0U);
+   if (right.last_decoded_sample == ~0U) goto error;
 
    // starting from the start is handled differently
    if (last_sample_limit <= left.last_decoded_sample) {
@@ -4771,7 +4810,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, uint32 sample_number)
    }
 
    while (left.page_end != right.page_start) {
-      assert(left.page_end < right.page_start);
+      if (left.page_end > right.page_start) goto error;
       // search range in bytes
       delta = right.page_start - left.page_end;
       if (delta <= 65536) {
@@ -4813,7 +4852,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, uint32 sample_number)
          if (mid.last_decoded_sample != ~0U) break;
          // (untested) no frames end on this page
          set_file_offset(f, mid.page_end);
-         assert(mid.page_start < right.page_start);
+         if (mid.page_start >= right.page_start) goto error;
       }
 
       // if we've just found the last page again then we're in a tricky file,
@@ -4836,7 +4875,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, uint32 sample_number)
    set_file_offset(f, page_start);
    if (!start_page(f)) return error(f, VORBIS_seek_failed);
    end_pos = f->end_seg_with_known_loc;
-   assert(end_pos >= 0);
+   if (end_pos < 0) goto error;
 
    for (;;) {
       for (i = end_pos; i > 0; --i)
@@ -4918,8 +4957,7 @@ int stb_vorbis_seek_frame(stb_vorbis *f, unsigned int sample_number)
    if (!seek_to_sample_coarse(f, sample_number))
       return 0;
 
-   assert(f->current_loc_valid);
-   assert(f->current_loc <= sample_number);
+   if (!f->current_loc_valid || f->current_loc > sample_number) return error(f, VORBIS_seek_failed);
 
    // linear search for the relevant packet
    max_frame_samples = (f->blocksize_1*3 - f->blocksize_0) >> 2;
@@ -4956,8 +4994,9 @@ int stb_vorbis_seek(stb_vorbis *f, unsigned int sample_number)
       int n;
       uint32 frame_start = f->current_loc;
       stb_vorbis_get_frame_float(f, &n, NULL);
-      assert(sample_number > frame_start);
-      assert(f->channel_buffer_start + (int) (sample_number-frame_start) <= f->channel_buffer_end);
+      // the last frame can be shorter than expected. reading from behind its end would write past the caller's buffer
+      if (sample_number < frame_start || sample_number - frame_start > (uint32) (f->channel_buffer_end - f->channel_buffer_start))
+         return error(f, VORBIS_seek_failed);
       f->channel_buffer_start += (sample_number - frame_start);
    }
 
