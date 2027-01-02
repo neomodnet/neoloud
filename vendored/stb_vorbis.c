@@ -11,6 +11,9 @@
 //
 //   See end of file for license information.
 //
+// Modified for SoLoud: running out of memory while reading the comments doesn't make vorbis_deinit() access a list that isn't there, or entries
+// that haven't been initialized, and the functions that open a file also report VORBIS_outofmem if their last allocation failed.
+//
 // Limitations:
 //
 //   - floor 0 not supported (used in old ogg vorbis files pre-2004)
@@ -3688,7 +3691,11 @@ static int start_decoder(vorb *f)
    if (f->comment_list_length > 0)
    {
       f->comment_list = (char**) setup_malloc(f, sizeof(char*) * (f->comment_list_length));
-      if (f->comment_list == NULL)                  return error(f, VORBIS_outofmem);
+      if (f->comment_list == NULL) {
+         f->comment_list_length = 0;
+         return error(f, VORBIS_outofmem);
+      }
+      memset(f->comment_list, 0, sizeof(char*) * (f->comment_list_length));
    }
 
    for(i=0; i < f->comment_list_length; ++i) {
@@ -5088,6 +5095,7 @@ stb_vorbis * stb_vorbis_open_file_section(FILE *file, int close_on_free, int *er
          vorbis_pump_first_frame(f);
          return f;
       }
+      p.error = VORBIS_outofmem;
    }
    if (error) *error = p.error;
    vorbis_deinit(&p);
@@ -5141,6 +5149,7 @@ stb_vorbis * stb_vorbis_open_memory(const unsigned char *data, int len, int *err
          if (error) *error = VORBIS__no_error;
          return f;
       }
+      p.error = VORBIS_outofmem;
    }
    if (error) *error = p.error;
    vorbis_deinit(&p);
