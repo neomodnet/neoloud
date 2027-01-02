@@ -59,7 +59,6 @@ result sdl3_enumerate_devices(SoLoud::Soloud * /*aSoloud*/)
 #include <stdlib.h>
 #include <string.h>
 #include <mutex>
-#include <string>
 #include <vector>
 
 #ifdef __EMSCRIPTEN__
@@ -366,11 +365,14 @@ void params_to_optimal_devconfig(SDL3Data *instance, SDL_AudioSpec *outSpec, uns
 }
 
 // device identifier conversion helpers
-std::string device_id_to_identifier(SDL_AudioDeviceID deviceID)
+decltype(DeviceInfo::identifier) device_id_to_identifier(SDL_AudioDeviceID deviceID)
 {
+	decltype(DeviceInfo::identifier) identifier{};
 	if (deviceID == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
-		return "sdl3_default_playback";
-	return "sdl3_" + std::to_string(deviceID);
+		snprintf(identifier.data(), identifier.size(), "sdl3_default_playback");
+	else
+		snprintf(identifier.data(), identifier.size(), "sdl3_%u", deviceID);
+	return identifier;
 }
 
 SDL_AudioDeviceID identifier_to_device_id(const char *identifier)
@@ -418,12 +420,7 @@ void update_current_device_info(SDL3Data *data)
 	data->currentDeviceInfo.name[nameLen] = '\0';
 
 	// set identifier
-	std::string identifier = device_id_to_identifier(data->currentPhysicalDeviceID);
-	size_t identifierLen = identifier.length();
-	if (identifierLen >= sizeof(data->currentDeviceInfo.identifier))
-		identifierLen = sizeof(data->currentDeviceInfo.identifier) - 1;
-	memcpy(data->currentDeviceInfo.identifier.data(), identifier.c_str(), identifierLen);
-	data->currentDeviceInfo.identifier[identifierLen] = '\0';
+	data->currentDeviceInfo.identifier = device_id_to_identifier(data->currentPhysicalDeviceID);
 
 	data->currentDeviceInfo.backend = Soloud::SDL3;
 	data->currentDeviceInfo.nativeDeviceInfo = nullptr;
@@ -440,10 +437,11 @@ result setup_device_and_stream(SDL3Data *data, SDL_AudioDeviceID targetDeviceID,
 	params_to_optimal_devconfig(data, &requestSpec, &requestBufsize, targetDeviceID);
 
 	// set buffer size hint
-	std::string bufferStr = std::to_string(requestBufsize);
-	SDL_SetHintWithPriority(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, bufferStr.c_str(), SDL_HINT_NORMAL);
+	std::array<char, 16> bufferStr;
+	snprintf(bufferStr.data(), bufferStr.size(), "%u", requestBufsize);
+	SDL_SetHintWithPriority(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, bufferStr.data(), SDL_HINT_NORMAL);
 
-	SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "Opening device %s: %dHz, %d channels, format %#x, buffer %u frames", device_id_to_identifier(targetDeviceID).c_str(),
+	SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "Opening device %s: %dHz, %d channels, format %#x, buffer %u frames", device_id_to_identifier(targetDeviceID).data(),
 	             requestSpec.freq, requestSpec.channels, requestSpec.format, requestBufsize);
 
 	// open device
@@ -564,12 +562,7 @@ result fill_device_list(Soloud *aSoloud)
 		aSoloud->mDeviceList[i + 1].name[nameLen] = '\0';
 
 		// set identifier
-		std::string identifier = device_id_to_identifier(physicalDevices[i]);
-		size_t identifierLen = identifier.length();
-		if (identifierLen >= sizeof(aSoloud->mDeviceList[i + 1].identifier))
-			identifierLen = sizeof(aSoloud->mDeviceList[i + 1].identifier) - 1;
-		memcpy(aSoloud->mDeviceList[i + 1].identifier.data(), identifier.c_str(), identifierLen);
-		aSoloud->mDeviceList[i + 1].identifier[identifierLen] = '\0';
+		aSoloud->mDeviceList[i + 1].identifier = device_id_to_identifier(physicalDevices[i]);
 
 		aSoloud->mDeviceList[i + 1].backend = Soloud::SDL3;
 		aSoloud->mDeviceList[i + 1].isDefault = false;

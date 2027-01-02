@@ -25,8 +25,6 @@ freely, subject to the following restrictions:
 #ifndef SOLOUD_FFMPEG_LOAD_H
 #define SOLOUD_FFMPEG_LOAD_H
 
-#include <string>
-
 #if defined(WITH_FFMPEG)
 
 extern "C"

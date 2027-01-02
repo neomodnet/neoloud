@@ -28,17 +28,19 @@ freely, subject to the following restrictions:
 #include <cstddef>
 #include <mutex>
 #include <new>
-#include <string>
+#include <vector>
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #if defined(_WIN32) || defined(_WIN64)
-#define LNAME(x, ver) #x "-" #ver ".dll"
-#define LNAMESTR(x, ver) x + "-" + std::to_string(ver) + ".dll"
+#define LNAMEFORMAT "%s-%d.dll"
 #elif defined(__APPLE__)
-#define LNAME(x, ver) "lib" #x "." #ver ".dylib"
-#define LNAMESTR(x, ver) "lib" + x + "." + std::to_string(ver) + ".dylib"
+#define LNAMEFORMAT "lib%s.%d.dylib"
 #else
-#define LNAME(x, ver) "lib" #x ".so." #ver
-#define LNAMESTR(x, ver) "lib" + x + ".so." + std::to_string(ver)
+#define LNAMEFORMAT "lib%s.so.%d"
 #endif
 
 #ifdef WITH_SDL3
@@ -47,7 +49,7 @@ typedef SDL_SharedObject(*OBJHANDLE);
 #define LIBLOAD(x) SDL_LoadObject(x)
 #define LIBFUNC(x, y) SDL_LoadFunction(x, y)
 #define LIBFREE(x) SDL_UnloadObject(x)
-#define LIBGETERROR() std::string(SDL_GetError())
+#define LIBGETERROR() SDL_GetError()
 #elif defined(_WIN32) || defined(_WIN64)
 
 #define VC_EXTRALEAN
@@ -58,28 +60,28 @@ typedef HMODULE OBJHANDLE;
 #define LIBLOAD(x) LoadLibraryA(x)
 #define LIBFUNC(x, y) (void *)GetProcAddress(x, y)
 #define LIBFREE(x) FreeLibrary(x)
-// clang-format off
-#define LIBGETERROR() \
-	([]() -> std::string { \
-		DWORD errorCode = GetLastError(); \
-		if (errorCode == 0) return std::string("No error"); \
-		LPSTR messageBuffer = nullptr; \
-		DWORD size = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, \
-		                            NULL, errorCode, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPSTR)&messageBuffer, 0, NULL); \
-		if (size == 0) return std::string("Unknown error (code: ") + std::to_string(errorCode) + ")"; \
-		std::string result(messageBuffer, size); \
-		LocalFree(messageBuffer); \
-		while (!result.empty() && (result.back() == '\n' || result.back() == '\r')) result.pop_back(); \
-		return result; \
-	}())
-// clang-format on
+#define LIBGETERROR() get_last_error_string()
+
+// the returned string is only valid until the next call, and only one thread loads the libraries at a time
+static const char *get_last_error_string()
+{
+	static std::array<char, 512> message;
+	const DWORD errorCode = GetLastError();
+	DWORD size = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, errorCode, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+	                            message.data(), static_cast<DWORD>(message.size()), nullptr);
+	if (size == 0)
+		snprintf(message.data(), message.size(), "Unknown error (code: %lu)", errorCode);
+	while (size > 0 && (message[size - 1] == '\n' || message[size - 1] == '\r'))
+		message[--size] = '\0';
+	return message.data();
+}
 #else
 #include <dlfcn.h>
 typedef void(*OBJHANDLE);
 #define LIBLOAD(x) dlopen(x, RTLD_NOW)
 #define LIBFUNC(x, y) dlsym(x, y)
 #define LIBFREE(x) dlclose(x)
-#define LIBGETERROR() std::string(dlerror())
+#define LIBGETERROR() dlerror()
 #endif
 
 #include "soloud_config.h" // for SoLoud::logStderr user-customizable output macro
@@ -88,7 +90,6 @@ typedef void(*OBJHANDLE);
 #include "soloud_ffmpeg_load.h"
 
 #ifdef _MSC_VER
-#include <string.h>
 #ifndef strncasecmp
 #define strncasecmp _strnicmp
 #endif
@@ -223,47 +224,66 @@ void cleanup_internal()
 
 struct FFmpegFuncset
 {
-	std::string bare_libname; // e.g. avformat
+	const char *bare_libname; // e.g. avformat
 	OBJHANDLE *libhandle_ref; // e.g. &s_libavformat
 	int libversion;           // e.g. 61
 };
 
-bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets, std::string &errorDetails)
+// appends to a null-terminated string
+#ifdef __GNUC__
+__attribute__((format(printf, 2, 3)))
+#endif
+void append_error(std::vector<char> &errorDetails, const char *fmt, ...)
+{
+	va_list args, args_copy;
+	va_start(args, fmt);
+	va_copy(args_copy, args);
+
+	const int len = vsnprintf(nullptr, 0, fmt, args); // measure
+	const size_t previous_len = errorDetails.size() - 1;
+	errorDetails.resize(previous_len + len + 1);
+	vsnprintf(errorDetails.data() + previous_len, len + 1, fmt, args_copy);
+
+	va_end(args_copy);
+	va_end(args);
+}
+
+bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets, std::vector<char> &errorDetails)
 {
 	for (auto &funcset : ffmpeg_funcsets)
 	{
-		const std::string trypath2 = LNAMESTR(funcset.bare_libname, funcset.libversion);
-		const std::string trypath1 = std::string("./") + trypath2;
+		std::array<char, 64> trypath1;
+		snprintf(trypath1.data(), trypath1.size(), "./" LNAMEFORMAT, funcset.bare_libname, funcset.libversion);
+		const char *trypath2 = trypath1.data() + sizeof("./") - 1;
 
-		if (!(*funcset.libhandle_ref = LIBLOAD(trypath1.c_str())) && !(*funcset.libhandle_ref = LIBLOAD(trypath2.c_str())))
+		if (!(*funcset.libhandle_ref = LIBLOAD(trypath1.data())) && !(*funcset.libhandle_ref = LIBLOAD(trypath2)))
 		{
-			errorDetails += "Failed to load " + funcset.bare_libname + "-" + std::to_string(funcset.libversion) + " (error: " + LIBGETERROR() + ")\n";
+			append_error(errorDetails, "Failed to load %s-%d (error: %s)\n", funcset.bare_libname, funcset.libversion, LIBGETERROR());
 			return false;
 		}
 
 #define LOAD_LIB_FUNCS_BODY(fname) \
 	failed_count += !((fname) = reinterpret_cast<fname##_t>(LIBFUNC(current_library_outer_macro, #fname))); \
 	if (!(fname)) \
-		errorDetails += missing_prefix_outer_macro + #fname + "\n";
+		append_error(errorDetails, "Missing %s function: %s\n", funcset.bare_libname, #fname);
 
 		/* then load the functions using the x-macro list for the current lib */
-		const std::string missing_prefix_outer_macro = "Missing " + funcset.bare_libname + " function: "; /* for passing into the x-macro expansion */
-		OBJHANDLE current_library_outer_macro = *funcset.libhandle_ref;
+		OBJHANDLE current_library_outer_macro = *funcset.libhandle_ref; /* for passing into the x-macro expansion */
 		int failed_count = 0;
 
-		if (funcset.bare_libname == "avutil")
+		if (strcmp(funcset.bare_libname, "avutil") == 0)
 		{
 			AVUTIL_FUNCTIONS(LOAD_LIB_FUNCS_BODY);
 		}
-		else if (funcset.bare_libname == "swresample")
+		else if (strcmp(funcset.bare_libname, "swresample") == 0)
 		{
 			SWRESAMPLE_FUNCTIONS(LOAD_LIB_FUNCS_BODY);
 		}
-		else if (funcset.bare_libname == "avcodec")
+		else if (strcmp(funcset.bare_libname, "avcodec") == 0)
 		{
 			AVCODEC_FUNCTIONS(LOAD_LIB_FUNCS_BODY);
 		}
-		else if (funcset.bare_libname == "avformat")
+		else if (strcmp(funcset.bare_libname, "avformat") == 0)
 		{
 			AVFORMAT_FUNCTIONS(LOAD_LIB_FUNCS_BODY);
 		}
@@ -272,7 +292,7 @@ bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets, std::
 
 		if (failed_count > 0)
 		{
-			errorDetails += "Failed to load " + std::to_string(failed_count) + " " + funcset.bare_libname + " functions\n";
+			append_error(errorDetails, "Failed to load %d %s functions\n", failed_count, funcset.bare_libname);
 			return false;
 		}
 		// else continue to loading the next library
@@ -282,7 +302,7 @@ bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets, std::
 }
 
 // assumes that the state mutex is held
-bool init_internal(std::string &errorDetails)
+bool init_internal(std::vector<char> &errorDetails)
 {
 #define FUNCSETDEF(libname, ver) \
 	FFmpegFuncset \
@@ -342,7 +362,7 @@ bool init_internal(std::string &errorDetails)
 	}
 	else
 	{
-		errorDetails += "Dysfunctional av_malloc\n";
+		append_error(errorDetails, "Dysfunctional av_malloc\n");
 		cleanup_internal();
 		return false;
 	}
@@ -380,11 +400,11 @@ std::unique_ptr<LibraryRef> LibraryRef::acquire()
 		if (s.loadFailed)
 			return nullptr;
 
-		std::string errorDetails;
+		std::vector<char> errorDetails(1, '\0');
 		if (!init_internal(errorDetails))
 		{
 			s.loadFailed = true;
-			SoLoud::logStderr("Failed to load FFmpeg %s\n", errorDetails.c_str());
+			SoLoud::logStderr("Failed to load FFmpeg %s\n", errorDetails.data());
 			return nullptr;
 		}
 		s.loaded = true;
