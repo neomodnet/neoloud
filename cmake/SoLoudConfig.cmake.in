@@ -1,5 +1,37 @@
 @PACKAGE_INIT@
 
+# whatever links to the static library also has to link to its dependencies
+if(NOT "@BUILD_SHARED_LIBS@")
+    include(CMakeFindDependencyMacro)
+
+    if(NOT "@MSVC@")
+        find_dependency(Threads)
+    endif()
+
+    # the targets have to be the ones that the library was built with
+    macro(soloud_find_pkgconfig_dependency PREFIX MODULE)
+        find_dependency(PkgConfig)
+        pkg_check_modules(${PREFIX} QUIET IMPORTED_TARGET ${MODULE})
+        if(NOT TARGET PkgConfig::${PREFIX})
+            set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)
+            set(${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE "${MODULE} not found (pkg-config)")
+            return()
+        endif()
+    endmacro()
+
+    if("@SOLOUD_SDL3_TARGET@" STREQUAL "SDL3::SDL3")
+        find_dependency(SDL3 @SOLOUD_SDL3_MIN_VERSION@ CONFIG)
+    elseif("@SOLOUD_SDL3_TARGET@" STREQUAL "PkgConfig::SDL3")
+        soloud_find_pkgconfig_dependency(SDL3 "sdl3>=@SOLOUD_SDL3_MIN_VERSION@")
+    endif()
+
+    if("@SOLOUD_MPG123_TARGET@" STREQUAL "MPG123::libmpg123")
+        find_dependency(MPG123 @SOLOUD_MPG123_MIN_VERSION@ CONFIG)
+    elseif("@SOLOUD_MPG123_TARGET@" STREQUAL "PkgConfig::MPG123")
+        soloud_find_pkgconfig_dependency(MPG123 "libmpg123>=@SOLOUD_MPG123_MIN_VERSION@")
+    endif()
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/SoLoudTargets.cmake")
 
 check_required_components(SoLoud)
