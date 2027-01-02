@@ -101,9 +101,10 @@ WavStreamInstance::WavStreamInstance(WavStream *aParent)
 	}
 	else if (mParent->mFilename)
 	{
-		DiskFile *df = new DiskFile();
-		df->open(mParent->mFilename.get());
-		mFile.reset(df);
+		auto df = std::make_unique<DiskFile>();
+		if (df->open(mParent->mFilename.get()) != SO_NO_ERROR)
+			return; // it was there when the parent loaded it, but isn't anymore
+		mFile.reset(df.release());
 	}
 	else if (mParent->mStreamFile)
 	{

@@ -1,6 +1,7 @@
 #include "sanity.h"
 
 #include <memory>
+#include <stdio.h>
 
 #include "soloud_bus.h"
 #include "soloud_dcremovalfilter.h"
@@ -162,6 +163,25 @@ void testLifetimes()
 		CHECK_RES(stream.loadMem(wavFile.data(), (unsigned int)wavFile.size(), true));
 		CHECK(!soloud.isValidVoiceHandle(h));
 		soloud.mix(scratch, 1000);
+	}
+
+	// a file which is gone by the time it's played
+	{
+		const char *const filename = "sanity_stream.wav";
+		FILE *file = fopen(filename, "wb");
+		CHECK(file != nullptr);
+		if (file)
+		{
+			fwrite(wavFile.data(), 1, wavFile.size(), file);
+			fclose(file);
+			SoLoud::WavStream stream;
+			CHECK_RES(stream.load(filename));
+			remove(filename);
+			const SoLoud::handle h = soloud.play(stream);
+			soloud.mix(scratch, 1000);
+			soloud.seek(h, 0.5);
+			soloud.mix(scratch, 1000);
+		}
 	}
 
 	// a protected voice is mixed even if there are more voices than can be active, no matter how loud, how old and how flagged those are
