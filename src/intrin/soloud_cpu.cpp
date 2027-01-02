@@ -88,6 +88,12 @@ void initCPUFeatures()
 			REAL_CPU_ALIGNMENT_MASK = SSE_ALIGNMENT_MASK;
 			REAL_CPU_MEMORY_ALIGNMENT_MASK = SSE_MEMORY_ALIGNMENT_MASK;
 		}
+		else if (CPUType & CPUFEATURE_NEON)
+		{
+			REAL_CPU_ALIGNMENT_BYTES = NEON_ALIGNMENT_BYTES;
+			REAL_CPU_ALIGNMENT_MASK = NEON_ALIGNMENT_MASK;
+			REAL_CPU_MEMORY_ALIGNMENT_MASK = NEON_MEMORY_ALIGNMENT_MASK;
+		}
 		return true;
 	}()};
 #endif
@@ -167,8 +173,11 @@ unsigned int detectCPUextensions()
 		return res;
 	}()};
 	return detectedExtensions;
+#elif defined(SOLOUD_SUPPORT_NEON)
+	// Every 64-bit ARM CPU has it
+	return CPUFEATURE_NEON;
 #else
-	// Nothing we can do here if we're not running on x86, at the moment.
+	// Nothing we can do here on other architectures, at the moment.
 	return 0;
 #endif
 }

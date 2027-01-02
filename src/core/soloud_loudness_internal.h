@@ -54,6 +54,11 @@ void kWeightChunkSSE(const BiquadCoeffs &aPreCoeffs, const BiquadCoeffs &aRlbCoe
                      unsigned int aSamplesRead, unsigned int aBufStride, unsigned int aChannels, float *aOut);
 #endif
 
+#if defined(SOLOUD_SUPPORT_NEON)
+void kWeightChunkNEON(const BiquadCoeffs &aPreCoeffs, const BiquadCoeffs &aRlbCoeffs, BiquadState *aPreState, BiquadState *aRlbState, const float *aBuffer,
+                      unsigned int aSamplesRead, unsigned int aBufStride, unsigned int aChannels, float *aOut);
+#endif
+
 } // namespace SoLoud::Loudness
 
 #endif

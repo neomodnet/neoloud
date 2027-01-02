@@ -45,6 +45,7 @@ enum CPUFeature : unsigned int
 	CPUFEATURE_AVX = (1 << 2),
 	CPUFEATURE_AVX2 = (1 << 3),
 	CPUFEATURE_FMA = (1 << 4),
+	CPUFEATURE_NEON = (1 << 5),
 };
 
 // SIMD configuration constants
@@ -58,6 +59,11 @@ inline constexpr size_t AVX_MEMORY_ALIGNMENT_MASK = 7; // Align to 8-float bound
 inline constexpr size_t SSE_ALIGNMENT_BYTES = 16;      // 16-byte alignment for SSE
 inline constexpr size_t SSE_ALIGNMENT_MASK = 15;       // Mask for 16-byte alignment check (0xf)
 inline constexpr size_t SSE_MEMORY_ALIGNMENT_MASK = 3; // Align to 4-float boundaries
+
+// NEON configuration
+inline constexpr size_t NEON_ALIGNMENT_BYTES = 16;      // 16-byte alignment for NEON
+inline constexpr size_t NEON_ALIGNMENT_MASK = 15;       // Mask for 16-byte alignment check
+inline constexpr size_t NEON_MEMORY_ALIGNMENT_MASK = 3; // Align to 4-float boundaries
 
 // Scalar fallback configuration
 inline constexpr size_t SCALAR_ALIGNMENT_BYTES = sizeof(void *);

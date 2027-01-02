@@ -167,11 +167,14 @@ result integratedLoudness(AudioSource &aSource, float &aLoudness)
 	if (channels == 0 || channels > MAX_CHANNELS || sampleRate <= 0.0f)
 		return INVALID_PARAMETER;
 
-	// select K-weighting function: SSE2 for 2+ channels, scalar otherwise
+	// select K-weighting function: SIMD for 2+ channels, scalar otherwise
 	KWeightChunkFn kWeightChunk = kWeightChunkScalar;
 #if defined(SOLOUD_SUPPORT_SSE2)
 	if (channels >= 2 && (detectCPUextensions() & CPUFEATURE_SSE2))
 		kWeightChunk = kWeightChunkSSE;
+#elif defined(SOLOUD_SUPPORT_NEON)
+	if (channels >= 2 && (detectCPUextensions() & CPUFEATURE_NEON))
+		kWeightChunk = kWeightChunkNEON;
 #endif
 
 	// K-weighting filter coefficients and per-channel state

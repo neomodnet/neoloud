@@ -29,6 +29,7 @@ freely, subject to the following restrictions:
 #include "soloud_ll_mixing.h"
 #include "soloud_mixing_internal.h"
 
+#include <bit>
 #include <climits> // _MAX
 #include <numbers>
 #include <string.h>
@@ -40,6 +41,7 @@ namespace SoLoud::mixing
 namespace ResamplingConstants
 {
 static_assert(SINC_LOOKBACK <= AudioSourceInstance::RESAMPLE_HISTORY);
+static_assert(std::has_single_bit(SINC_PHASES), "MixerNEON counts in phases");
 
 static consteval SincTable makeSincTable()
 {
@@ -111,6 +113,13 @@ Mixer &Mixer::get()
 	{
 		static constinit MixerSSE mixerSSE;
 		return mixerSSE;
+	}
+#endif
+#if defined(SOLOUD_SUPPORT_NEON)
+	if (CPUType & CPUFEATURE_NEON)
+	{
+		static constinit MixerNEON mixerNEON;
+		return mixerNEON;
 	}
 #endif
 #endif

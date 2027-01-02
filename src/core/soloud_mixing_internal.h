@@ -115,7 +115,7 @@ inline constexpr unsigned int size(unsigned int aBufferSize, unsigned int aChann
 }
 } // namespace VoiceScratch
 
-// Declare AVX/SSE-optimized mixer implementations here, as well.
+// Declare AVX/SSE/NEON-optimized mixer implementations here, as well.
 #if defined(SOLOUD_SUPPORT_AVX2)
 class MixerAVX final : public Mixer
 {
@@ -163,6 +163,30 @@ public:
 	                  unsigned int aChannels) override;
 };
 
+#endif
+
+#if defined(SOLOUD_SUPPORT_NEON)
+class MixerNEON final : public Mixer
+{
+	friend Mixer;
+	// Created by Mixer::get()
+	constexpr MixerNEON() = default;
+
+public:
+	MixerNEON(const MixerNEON &) = delete;
+	MixerNEON &operator=(const MixerNEON &) = delete;
+	MixerNEON(MixerNEON &&) = delete;
+	MixerNEON &operator=(MixerNEON &&) = delete;
+
+	void resample_channels(float **srcChannels, float *outputBuffer, unsigned int outputStride, unsigned int numChannels, unsigned int outputSamples,
+	                       double srcPosition, double stepSize, unsigned int availableInput, unsigned int lookahead) override;
+	void clip_samples(const float *const aBuffer, float *aDestBuffer, unsigned int aSamples, unsigned int aChannels, float aVolume0, float aVolume1, float aScaler,
+	                  bool aRoundoff) override;
+	void interlace_samples(void *outputBuffer, const float *const rawBuffer, unsigned int aSamples, unsigned int stride, unsigned int aChannels,
+	                       SAMPLE_FORMAT aFormat = SAMPLE_FLOAT32) override;
+	void panAndExpand(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch,
+	                  unsigned int aChannels) override;
+};
 #endif
 
 } // namespace SoLoud::mixing

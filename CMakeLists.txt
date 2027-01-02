@@ -18,6 +18,7 @@ option(SOLOUD_TSAN "Enable ThreadSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(SOLOUD_NOCXX "Provide the soloud_nocxx library, for C programs which do without the C++ runtime" ON)
 option(SOLOUD_WITH_SSE2 "Enable SSE2 SIMD optimizations" ON)
 option(SOLOUD_WITH_AVX2 "Enable AVX2 SIMD optimizations" ON)
+option(SOLOUD_WITH_NEON "Enable NEON SIMD optimizations (64-bit ARM only)" ON)
 option(SOLOUD_WITH_ASIO "Build the ASIO backend (Windows only, needs the Steinberg ASIO SDK headers)" OFF)
 
 # optional dependencies: AUTO uses them if they are found, ON fails if they aren't
@@ -239,7 +240,22 @@ if(SOLOUD_WITH_AVX2 AND NOT EMSCRIPTEN)
     endif()
 endif()
 
-if(NOT COMPILER_SUPPORTS_SSE2 AND NOT COMPILER_SUPPORTS_AVX2)
+# Check for NEON support (always there on 64-bit ARM, without any flags)
+if(SOLOUD_WITH_NEON)
+    check_cxx_source_compiles("
+        #if !defined(__aarch64__) && !defined(_M_ARM64)
+        #error not 64-bit ARM
+        #endif
+        #include <arm_neon.h>
+        int main() { return 0; }
+    " COMPILER_SUPPORTS_NEON)
+
+    if(COMPILER_SUPPORTS_NEON)
+        list(APPEND SOLOUD_SIMD_DEFINITIONS SOLOUD_SUPPORT_NEON)
+    endif()
+endif()
+
+if(NOT COMPILER_SUPPORTS_SSE2 AND NOT COMPILER_SUPPORTS_AVX2 AND NOT COMPILER_SUPPORTS_NEON)
     list(APPEND SOLOUD_SIMD_DEFINITIONS SOLOUD_DISABLE_SIMD)
 endif()
 
@@ -613,3 +629,4 @@ message(STATUS "  ffmpeg support: ${SOLOUD_WITH_FFMPEG}")
 message(STATUS "  ASIO support: ${SOLOUD_WITH_ASIO}")
 message(STATUS "  SSE2 SIMD: ${COMPILER_SUPPORTS_SSE2}")
 message(STATUS "  AVX2 SIMD: ${COMPILER_SUPPORTS_AVX2}")
+message(STATUS "  NEON SIMD: ${COMPILER_SUPPORTS_NEON}")
