@@ -637,8 +637,11 @@ public:
 	result setVoiceTempo_internal(unsigned int aVoice, float aTempo);
 	result setVoicePitchShift_internal(unsigned int aVoice, float aFactor);
 	// Engage a voice's time-stretch stage (at unity, until a tempo or pitch shift is set) if it has none, and have it allocate what it needs for
-	// any tempo from its current one up to aTempo.
-	result engageVoiceTimeStretch_internal(AudioSourceInstance *voice, float aTempo = 1.0f);
+	// any tempo from aLowestTempo to aHighestTempo, as well as 1.0 and those it was engaged for before, with a pitch shift of aPitch.
+	result engageVoiceTimeStretch_internal(AudioSourceInstance *voice, float aLowestTempo, float aHighestTempo, float aPitch);
+	// Do the slow part of that ahead for a voice or the voices of a group, without holding the audio mutex meanwhile. An aPitch of 0 stands for the
+	// pitch shift the voice has. If this returns OUT_OF_MEMORY, the tempo and pitch shift can't be set.
+	result prepareTimeStretch_internal(handle aVoiceHandle, float aLowestTempo, float aHighestTempo, float aPitch);
 	// Drop the voice's time-stretch stage if it is at unity tempo and pitch shift, holds no source audio and isn't being faded.
 	void settleVoiceTimeStretch_internal(AudioSourceInstance *voice);
 	// Set voice (not handle) volume.

@@ -810,6 +810,35 @@ void checkDeterminism(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource)
 	std::vector<float> second = run();
 	CHECK(first.size() == second.size() && memcmp(first.data(), second.data(), first.size() * sizeof(float)) == 0);
 }
+
+// Changing the tempo over and over doesn't make the stage read further and further ahead
+void checkReadAhead(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource)
+{
+	constexpr float HIGH = 4.0f;
+	constexpr float LOW = 1.1f;
+	constexpr unsigned int CHANGES = 20000;
+	aSource.setLooping(true);
+	SoLoud::handle h = start(aSoloud, aSource, HIGH, 1.0);
+	float out[2 * BUF];
+	double first = 0.0;
+	double most = 0.0;
+	unsigned int random = 1;
+	for (unsigned int i = 0; i < CHANGES; i++)
+	{
+		random = random * 1664525 + 1013904223;
+		const unsigned int frames = 1 + (random >> 16) % BUF;
+		aSoloud.mix(out, frames);
+		const double inFlight = aSoloud.mVoice[aSoloud.getVoiceFromHandle_internal(h)]->mStretcher->inFlightSourceFrames();
+		if (i == 0)
+			first = inFlight;
+		most = std::max(most, inFlight);
+		aSoloud.setTempo(h, (random >> 30) % 2 ? HIGH : LOW);
+	}
+	aSoloud.stopAll();
+	aSource.setLooping(false);
+	PRINTINFO("Changing between tempo %.1f and %.1f: at most %.0f source frames read ahead, %.0f at first\n", HIGH, LOW, most, first);
+	CHECK(most < 1.1 * first);
+}
 } // namespace
 
 void testTimeStretch()
@@ -857,6 +886,7 @@ void testTimeStretch()
 	checkLiveChange(soloud, wav, "Wav");
 	checkLiveChange(soloud, generic, "a source without rewind");
 	checkFade(soloud, wav);
+	checkReadAhead(soloud, wav);
 	std::vector<float> sine(IMPULSE_FRAMES);
 	for (unsigned int i = 0; i < IMPULSE_FRAMES; i++)
 		sine[i] = sineSample(i);

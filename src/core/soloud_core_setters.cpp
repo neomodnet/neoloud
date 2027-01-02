@@ -74,6 +74,8 @@ result Soloud::setRelativePlaySpeed(handle aVoiceHandle, float aSpeed)
 result Soloud::setTempo(handle aVoiceHandle, float aTempo)
 {
 	result retVal = 0;
+	if (aTempo > 0.0f && prepareTimeStretch_internal(aVoiceHandle, aTempo, aTempo, 0.0f) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	FOR_ALL_VOICES_PRE
 	mVoice[ch]->mTempoFader.mActive = 0;
 	retVal = setVoiceTempo_internal(ch, aTempo);
@@ -84,6 +86,8 @@ result Soloud::setTempo(handle aVoiceHandle, float aTempo)
 result Soloud::setPitchShift(handle aVoiceHandle, float aFactor)
 {
 	result retVal = 0;
+	if (aFactor > 0.0f && prepareTimeStretch_internal(aVoiceHandle, 1.0f, 1.0f, aFactor) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	FOR_ALL_VOICES_PRE
 	retVal = setVoicePitchShift_internal(ch, aFactor);
 	FOR_ALL_VOICES_POST

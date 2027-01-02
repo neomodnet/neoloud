@@ -146,8 +146,10 @@ public:
 	// When looping, start playing from this time
 	time mLoopPoint;
 
-	// 512 SAMPLE_GRANULARITY * 3 chunks = 1536 samples buffer
-	static constexpr const size_t RESAMPLE_BUFFER_SIZE{(size_t)SAMPLE_GRANULARITY * 3};
+	// Frames per channel. What is left in the buffer when more is read is at most a mix chunk and what the interpolation needs around it, for
+	// which there are the spare frames, and a read is at most another mix chunk.
+	static constexpr const size_t RESAMPLE_BUFFER_SPARE{64};
+	static constexpr const size_t RESAMPLE_BUFFER_SIZE{(size_t)SAMPLE_GRANULARITY * 2 + RESAMPLE_BUFFER_SPARE};
 	// if this fires, update InlineFloatArray::INLINE_FLOATS to match, so <=INLINE_CHANNELS sources keep avoiding heap allocation
 	static_assert(InlineFloatArray::INLINE_FLOATS == InlineFloatArray::INLINE_CHANNELS * RESAMPLE_BUFFER_SIZE);
 

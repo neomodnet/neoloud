@@ -507,6 +507,62 @@ void testMemory()
 		return res;
 	});
 	checkTempo("oscillateTempo", [](Soloud &aSoloud, handle aVoice) { return aSoloud.oscillateTempo(aVoice, 0.5f, 4.0f, 0.2); });
+	checkTempo("oscillateTempo, higher first", [](Soloud &aSoloud, handle aVoice) { return aSoloud.oscillateTempo(aVoice, 0.9f, 0.5f, 0.2); });
+	// a rounding error below 1.0 mustn't need another engine
+	checkTempo("oscillateTempo from 1.0", [](Soloud &aSoloud, handle aVoice) { return aSoloud.oscillateTempo(aVoice, 1.0f, 1.3f, 0.05); });
+	// one engine after the other
+	struct Change
+	{
+		float tempo;
+		float pitch;
+		float toTempo;
+		float toPitch;
+	};
+	for (const Change &c : {
+	         Change{0.75f, 1.0f, 1.5f,  1.0f},
+             Change{1.5f,  1.0f, 0.75f, 1.0f},
+             Change{1.5f,  1.0f, 1.5f,  1.2f},
+             Change{1.5f,  1.2f, 1.5f,  1.0f}
+    })
+	{
+		checkFailures("time stretching with another engine", [&](Soloud &aSoloud) {
+			gCounting = false;
+			const handle voice = aSoloud.play(wav);
+			aSoloud.setPitchShift(voice, c.pitch);
+			aSoloud.setTempo(voice, c.tempo);
+			mixSome(aSoloud);
+			gCounting = true;
+			const bool worked = (c.toTempo == c.tempo || aSoloud.setTempo(voice, c.toTempo) == SO_NO_ERROR) &&
+			                    (c.toPitch == c.pitch || aSoloud.setPitchShift(voice, c.toPitch) == SO_NO_ERROR);
+			CHECK(aSoloud.getTempo(voice) == (worked ? c.toTempo : c.tempo) && aSoloud.getPitchShift(voice) == (worked ? c.toPitch : c.pitch));
+			const unsigned int before = gCount;
+			mixSome(aSoloud, 20);
+			CHECK(gCount == before);
+			wav.stop();
+			return worked;
+		});
+	}
+	checkFailures("setTempo for a group", [&](Soloud &aSoloud) {
+		gCounting = false;
+		const handle group = aSoloud.createVoiceGroup();
+		handle voices[3];
+		for (handle &voice : voices)
+		{
+			voice = aSoloud.play(wav);
+			aSoloud.addVoiceToGroup(group, voice);
+		}
+		gCounting = true;
+		const bool worked = aSoloud.setTempo(group, 1.5f) == SO_NO_ERROR;
+		for (const handle voice : voices)
+		{
+			CHECK(aSoloud.getTempo(voice) == (worked ? 1.5f : 1.0f));
+		}
+		const unsigned int before = gCount;
+		mixSome(aSoloud, 20);
+		CHECK(gCount == before);
+		wav.stop();
+		return worked;
+	});
 	{
 		// more than could ever be allocated
 		Soloud soloud;

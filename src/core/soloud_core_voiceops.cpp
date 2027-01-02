@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 #include "soloud_audiosource.h"
 #include "soloud_timestretch.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <new>
@@ -89,7 +90,7 @@ result Soloud::setVoiceTempo_internal(unsigned int aVoice, float aTempo)
 	AudioSourceInstance *voice = mVoice[aVoice];
 	if (!voice->mStretcher && aTempo == 1.0f)
 		return SO_NO_ERROR;
-	if (engageVoiceTimeStretch_internal(voice, aTempo) != SO_NO_ERROR)
+	if (engageVoiceTimeStretch_internal(voice, aTempo, aTempo, voice->mStretcher ? voice->mStretcher->getPitch() : 1.0f) != SO_NO_ERROR)
 		return OUT_OF_MEMORY;
 	voice->mStretcher->setTempo(aTempo);
 	settleVoiceTimeStretch_internal(voice);
@@ -108,24 +109,90 @@ result Soloud::setVoicePitchShift_internal(unsigned int aVoice, float aFactor)
 	AudioSourceInstance *voice = mVoice[aVoice];
 	if (!voice->mStretcher && aFactor == 1.0f)
 		return SO_NO_ERROR;
-	if (engageVoiceTimeStretch_internal(voice) != SO_NO_ERROR)
+	if (engageVoiceTimeStretch_internal(voice, 1.0f, 1.0f, aFactor) != SO_NO_ERROR)
 		return OUT_OF_MEMORY;
 	voice->mStretcher->setPitch(aFactor);
 	settleVoiceTimeStretch_internal(voice);
 	return SO_NO_ERROR;
 }
 
-result Soloud::engageVoiceTimeStretch_internal(AudioSourceInstance *voice, float aTempo)
+result Soloud::engageVoiceTimeStretch_internal(AudioSourceInstance *voice, float aLowestTempo, float aHighestTempo, float aPitch)
 {
 	SOLOUD_ASSERT(mInsideAudioThreadMutex);
 	if (voice->mStretcher)
-		return voice->mStretcher->reserve(aTempo) ? SO_NO_ERROR : OUT_OF_MEMORY;
+		return voice->mStretcher->reserve(aLowestTempo, aHighestTempo, aPitch) ? SO_NO_ERROR : OUT_OF_MEMORY;
 
 	std::unique_ptr<TimeStretcher> stretcher(new (std::nothrow) TimeStretcher(voice->mChannels, voice->mBaseSamplerate));
-	if (!stretcher || !stretcher->init() || !stretcher->reserve(aTempo))
+	if (!stretcher || !stretcher->reserve(aLowestTempo, aHighestTempo, aPitch))
 		return OUT_OF_MEMORY;
 	voice->mStretcher = std::move(stretcher);
 	return SO_NO_ERROR;
+}
+
+result Soloud::prepareTimeStretch_internal(handle aVoiceHandle, float aLowestTempo, float aHighestTempo, float aPitch)
+{
+	for (unsigned int i = 0;; i++)
+	{
+		// looked up again for every voice, because the group can change in between
+		lockAudioMutex_internal();
+		const handle single[2] = {aVoiceHandle, 0};
+		const handle *handles = voiceGroupHandleToArray_internal(aVoiceHandle);
+		if (!handles)
+			handles = single;
+		for (unsigned int skip = i; skip > 0 && *handles; skip--)
+			handles++;
+		const handle voiceHandle = *handles;
+		int ch = getVoiceFromHandle_internal(voiceHandle);
+		bool needed = false;
+		float pitch = aPitch;
+		double lowest = aLowestTempo;
+		double highest = aHighestTempo;
+		unsigned int channels = 0;
+		float samplerate = 0.0f;
+		if (ch != -1)
+		{
+			const TimeStretcher *current = mVoice[ch]->mStretcher.get();
+			if (pitch == 0.0f)
+				pitch = current ? current->getPitch() : 1.0f;
+			needed = lowest != 1.0 || highest != 1.0 || pitch != 1.0f;
+			if (current)
+			{
+				// only what makes an engine that isn't there yet
+				const bool phaseVocoder = current->lacksPhaseVocoder(lowest, pitch);
+				const bool wsola = current->lacksWsola(highest, pitch);
+				needed = phaseVocoder || wsola;
+				highest = wsola ? std::max(highest, current->getHighestTempo()) : 1.0;
+				if (!phaseVocoder)
+				{
+					lowest = 1.0;
+					pitch = 1.0f;
+				}
+			}
+			channels = mVoice[ch]->mChannels;
+			samplerate = mVoice[ch]->mBaseSamplerate;
+		}
+		unlockAudioMutex_internal();
+
+		if (voiceHandle == 0)
+			return SO_NO_ERROR;
+		if (!needed)
+			continue;
+
+		std::unique_ptr<TimeStretcher> stretcher(new (std::nothrow) TimeStretcher(channels, samplerate));
+		if (!stretcher || !stretcher->reserve(lowest, highest, pitch))
+			return OUT_OF_MEMORY;
+
+		lockAudioMutex_internal();
+		ch = getVoiceFromHandle_internal(voiceHandle);
+		if (ch != -1)
+		{
+			if (mVoice[ch]->mStretcher)
+				mVoice[ch]->mStretcher->takeEngines(*stretcher);
+			else
+				mVoice[ch]->mStretcher = std::move(stretcher);
+		}
+		unlockAudioMutex_internal();
+	}
 }
 
 void Soloud::settleVoiceTimeStretch_internal(AudioSourceInstance *voice)

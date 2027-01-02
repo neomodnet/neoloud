@@ -67,7 +67,7 @@ struct InlineFloatArray
 {
 	// inline 2 channels
 	static constexpr const size_t INLINE_CHANNELS{2};
-	static constexpr const size_t INLINE_FLOATS{((size_t)SAMPLE_GRANULARITY * 3) * INLINE_CHANNELS};
+	static constexpr const size_t INLINE_FLOATS{((size_t)SAMPLE_GRANULARITY * 2 + 64) * INLINE_CHANNELS};
 
 	InlineFloatArray() = default;
 	~InlineFloatArray();

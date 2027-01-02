@@ -650,9 +650,22 @@ unsigned int Soloud::ensureSourceData_internal(AudioSourceInstance *voice, unsig
 		return availableSamples;
 	}
 
-	// Compact buffer when read position advances significantly, or when there is nothing left to read
-	// This prevents the buffer from growing indefinitely due to fractional positioning
-	if (voice->mResampleBufferPos >= SAMPLE_GRANULARITY || availableSamples == 0)
+	// Read only as much data is necessary (rounded to a power of 2, and with a reasonable minimum), up to SAMPLE_GRANULARITY, to maintain low latency
+	unsigned int samplesToRead = samplesNeeded < 64U ? 64U : samplesNeeded;
+	if (samplesToRead & (samplesToRead - 1))
+	{
+		unsigned int i = 1;
+		while (i < samplesToRead)
+			i *= 2;
+		samplesToRead = i;
+	}
+	if (samplesToRead > SAMPLE_GRANULARITY)
+		samplesToRead = SAMPLE_GRANULARITY;
+	if (samplesToRead > scratchSize / voice->mChannels)
+		samplesToRead = scratchSize / voice->mChannels;
+
+	// Compact the buffer when the new data wouldn't fit behind what is in it, or when there is nothing left to read
+	if (voice->mResampleBufferFill + samplesToRead > AudioSourceInstance::RESAMPLE_BUFFER_SIZE || availableSamples == 0)
 	{
 		// the history before the read position moves down with the data, and so does the wrap
 		const unsigned int shift = voice->mResampleBufferPos - AudioSourceInstance::RESAMPLE_HISTORY;
@@ -668,26 +681,8 @@ unsigned int Soloud::ensureSourceData_internal(AudioSourceInstance *voice, unsig
 
 	// Determine how much space we have for new data
 	unsigned int spaceAvailable = AudioSourceInstance::RESAMPLE_BUFFER_SIZE - voice->mResampleBufferFill;
-	if (spaceAvailable == 0)
-	{
-		return availableSamples; // Buffer is full
-	}
-
-	// Read only as much data is necessary (rounded to a power of 2, and with a reasonable minimum), up to SAMPLE_GRANULARITY, to maintain low latency
-	unsigned int samplesToRead = samplesNeeded < 64U ? 64U : samplesNeeded;
-	if (samplesToRead & (samplesToRead - 1))
-	{
-		unsigned int i = 1;
-		while (i < samplesToRead)
-			i *= 2;
-		samplesToRead = i;
-	}
-	if (samplesToRead > SAMPLE_GRANULARITY)
-		samplesToRead = SAMPLE_GRANULARITY;
 	if (samplesToRead > spaceAvailable)
 		samplesToRead = spaceAvailable;
-	if (samplesToRead > scratchSize / voice->mChannels)
-		samplesToRead = scratchSize / voice->mChannels;
 
 	if (samplesToRead == 0)
 		return availableSamples;
@@ -1229,7 +1224,12 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 		if (currentVoice->mTempoFader.mActive > 0)
 		{
 			float tempo = currentVoice->mTempoFader.get(currentVoice->mStreamTime);
-			setVoiceTempo_internal(i, tempo);
+			// not setVoiceTempo_internal(), which may allocate. Without a stage, the fade doesn't go anywhere
+			if (currentVoice->mStretcher)
+			{
+				currentVoice->mStretcher->setTempo(tempo);
+				settleVoiceTimeStretch_internal(currentVoice);
+			}
 			currentVoice->mActiveFader = 1;
 		}
 

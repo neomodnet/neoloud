@@ -26,6 +26,8 @@ freely, subject to the following restrictions:
 #include "soloud_internal.h"
 #include "soloud_timestretch.h"
 
+#include <cmath>
+
 // Core operations related to faders (not including filters)
 
 namespace SoLoud
@@ -102,11 +104,14 @@ result Soloud::fadeTempo(handle aVoiceHandle, float aTo, time aTime)
 	if (aTime <= 0 || aTo <= 0)
 		return setTempo(aVoiceHandle, aTo);
 
+	if (prepareTimeStretch_internal(aVoiceHandle, aTo, aTo, 0.0f) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	result res = SO_NO_ERROR;
 	FOR_ALL_VOICES_PRE
-	float from = mVoice[ch]->mStretcher ? (float)mVoice[ch]->mStretcher->getTempo() : 1.0f;
-	// engaged here rather than by the audio thread's first step of the fade
-	if (aTo != from && engageVoiceTimeStretch_internal(mVoice[ch], aTo) != SO_NO_ERROR)
+	const TimeStretcher *stretcher = mVoice[ch]->mStretcher.get();
+	float from = stretcher ? (float)stretcher->getTempo() : 1.0f;
+	// engaged here, because the audio thread's steps of the fade don't allocate anything
+	if (aTo != from && engageVoiceTimeStretch_internal(mVoice[ch], aTo, aTo, stretcher ? stretcher->getPitch() : 1.0f) != SO_NO_ERROR)
 		res = OUT_OF_MEMORY;
 	else
 		mVoice[ch]->mTempoFader.set(from, aTo, aTime, mVoice[ch]->mStreamTime);
@@ -159,9 +164,14 @@ result Soloud::oscillateTempo(handle aVoiceHandle, float aFrom, float aTo, time 
 	if (aTime <= 0 || aTo == aFrom || aFrom <= 0 || aTo <= 0)
 		return setTempo(aVoiceHandle, aTo);
 
+	// the oscillator always goes up from aFrom, see Fader::setLFO
+	const float highest = aFrom + std::abs(aTo - aFrom);
+	if (prepareTimeStretch_internal(aVoiceHandle, aFrom, highest, 0.0f) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	result res = SO_NO_ERROR;
 	FOR_ALL_VOICES_PRE
-	if (engageVoiceTimeStretch_internal(mVoice[ch], aFrom) != SO_NO_ERROR || engageVoiceTimeStretch_internal(mVoice[ch], aTo) != SO_NO_ERROR)
+	const TimeStretcher *stretcher = mVoice[ch]->mStretcher.get();
+	if (engageVoiceTimeStretch_internal(mVoice[ch], aFrom, highest, stretcher ? stretcher->getPitch() : 1.0f) != SO_NO_ERROR)
 		res = OUT_OF_MEMORY;
 	else
 		mVoice[ch]->mTempoFader.setLFO(aFrom, aTo, aTime, mVoice[ch]->mStreamTime);

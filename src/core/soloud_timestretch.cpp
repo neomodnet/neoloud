@@ -38,6 +38,7 @@ freely, subject to the following restrictions:
 #include <limits>
 #include <new>
 #include <random>
+#include <utility>
 #include "signalsmith-stretch/signalsmith-linear/fft.h"
 #include "signalsmith-stretch/signalsmith-stretch.h"
 
@@ -159,8 +160,9 @@ public:
 	virtual void process(float **aInputs, unsigned int aIn, float **aOutputs, unsigned int aOut) = 0;
 	// Output frames between a tempo change and the first output frame that reflects it
 	[[nodiscard]] virtual unsigned int outputLatency() const = 0;
-	// Source frames wanted on top of the tempo's worth before the next output (after a tempo change raised what the engine reads ahead)
-	[[nodiscard]] virtual unsigned int inputDeficit() const { return 0; }
+	// Source frames wanted on top of the tempo's worth before the next output (after a tempo change raised what the engine reads ahead), negative
+	// if it should get fewer (after changes of tempo left it with more than it has room for)
+	[[nodiscard]] virtual int inputDeficit() const { return 0; }
 	// The source is discontinuous at its aIndex-th frame since priming: a loop wrap, or the padding after its end
 	virtual void anchor(idx /*aIndex*/) {}
 };
@@ -218,14 +220,15 @@ private:
 // between seams is the source's own waveform. The sequence holding an onset is played 1:1 and placed so that the onset lands on its nominal
 // output time, its start searched the same way within a small slack of that; onsets come from the detector, and from the loop wraps and the
 // end the stage announces. Sequences are scheduled on the engine's own output timeline, so the output doesn't depend on how it is pulled.
-// Everything is allocated by the constructor and init(), except for the source ring, which reserve() sizes for the tempos to come.
+// Everything is allocated by the constructor and init(), except for the source ring, which reserve() sizes for the tempos to come and which has
+// to be called before the engine is used.
 class TimeStretcher::WsolaEngine final : public TimeStretcher::Engine
 {
 public:
 	WsolaEngine(unsigned int aChannels, float aSamplerate);
 	// returns false if there isn't enough memory
 	[[nodiscard]] bool init();
-	// grows the source ring to what aTempo needs, returns false and changes nothing if there isn't enough memory
+	// grows the source ring to what the tempos up to aTempo need, returns false and changes nothing if there isn't enough memory
 	[[nodiscard]] bool reserve(double aTempo);
 	[[nodiscard]] unsigned int primeLength(double aTempo) const override { return lookahead(aTempo); }
 	void prime(float **aChannels, unsigned int aFrames) override;
@@ -234,7 +237,7 @@ public:
 	void process(float **aInputs, unsigned int aIn, float **aOutputs, unsigned int aOut) override;
 	// the frames between what was pulled and the next sequence's start are complete and keep the tempo they were made at
 	[[nodiscard]] unsigned int outputLatency() const override { return (unsigned int)(mStart - mPulled); }
-	[[nodiscard]] unsigned int inputDeficit() const override;
+	[[nodiscard]] int inputDeficit() const override;
 	void anchor(idx aIndex) override { addOnset(aIndex); }
 
 private:
@@ -325,6 +328,7 @@ private:
 	// the source since priming, the last mRingFrames of it, by frame
 	unsigned int mRingFrames = 0;
 	AlignedFloatBuffer mRing;
+	unsigned int mMaxAhead = 0; // source frames that may be fed ahead of the nominal position of the next frame to be pulled
 	idx mFed = 0;
 	// the output since priming: complete up to mStart, the next sequence's start, with the previous sequence's fading tail written past it
 	const unsigned int mOutFrames;
@@ -425,7 +429,7 @@ bool TimeStretcher::WsolaEngine::init()
 	}
 	for (unsigned int i = 0; i < mWindow; i++)
 		mHann.mData[i] = (float)(0.5 - 0.5 * std::cos(2.0 * M_PI * i / mWindow));
-	return reserve(mTempo);
+	return true;
 }
 
 unsigned int TimeStretcher::WsolaEngine::lookahead(double aTempo) const
@@ -447,11 +451,14 @@ unsigned int TimeStretcher::WsolaEngine::retention(double aTempo) const
 
 bool TimeStretcher::WsolaEngine::reserve(double aTempo)
 {
-	// what a produce() can leave in the ring: the retention, the lookahead twice over (a raised tempo's is fed on top of what is there) and a
-	// mix chunk's worth of source
-	const unsigned int needed = nextPowerOfTwo(retention(aTempo) + 2 * lookahead(aTempo) + (unsigned int)std::ceil(aTempo * SAMPLE_GRANULARITY));
+	// what the ring holds at most: the retention, what inputDeficit() lets in ahead, and a mix chunk's worth of source on top of it
+	const unsigned int maxAhead = std::max(mMaxAhead, lookahead(aTempo) + LOOKAHEAD_SLACK);
+	const unsigned int needed = nextPowerOfTwo(retention(aTempo) + maxAhead + (unsigned int)std::ceil(aTempo * SAMPLE_GRANULARITY));
 	if (needed <= mRingFrames)
+	{
+		mMaxAhead = maxAhead;
 		return true;
+	}
 	AlignedFloatBuffer bigger(needed * mChannels);
 	if (!bigger.mData)
 		return false;
@@ -460,6 +467,7 @@ bool TimeStretcher::WsolaEngine::reserve(double aTempo)
 			lane(bigger, ch, needed)[(size_t)(i & (needed - 1))] = ring(ch)[ringSlot(i)];
 	mRing.swap(bigger);
 	mRingFrames = needed;
+	mMaxAhead = maxAhead;
 	return true;
 }
 
@@ -499,12 +507,16 @@ void TimeStretcher::WsolaEngine::prime(float **aChannels, unsigned int aFrames)
 	feed(aChannels, aFrames);
 }
 
-unsigned int TimeStretcher::WsolaEngine::inputDeficit() const
+int TimeStretcher::WsolaEngine::inputDeficit() const
 {
 	// what is fed ahead of the nominal position of the next frame to be pulled, against what placing sequences from there needs
 	const double ahead = (double)mFed - (mNominal - mTempo * (double)(mStart - mPulled));
 	const double needed = lookahead(mTempo);
-	return ahead < needed ? (unsigned int)std::ceil(needed - ahead) : 0;
+	if (ahead < needed)
+		return (int)std::ceil(needed - ahead);
+	// the output between what was pulled and the next sequence spans what the tempo was when it was made, and the source fed for it what it is
+	// when it is pulled, so changing the tempo over and over could pile up any amount of source
+	return ahead > mMaxAhead ? -(int)(ahead - mMaxAhead) : 0;
 }
 
 void TimeStretcher::WsolaEngine::process(float **aInputs, unsigned int aIn, float **aOutputs, unsigned int aOut)
@@ -800,8 +812,6 @@ void TimeStretcher::WsolaEngine::write(idx aStart, idx aSource, idx aLength, boo
 
 TimeStretcher::TimeStretcher(unsigned int aChannels, float aSamplerate)
     : mPassThrough(new (std::nothrow) PassThroughEngine(aChannels)),
-      mPhaseVocoder(new (std::nothrow) PhaseVocoderEngine()),
-      mWsola(new (std::nothrow) WsolaEngine(aChannels, aSamplerate)),
       mChannels(aChannels),
       mSamplerate(aSamplerate),
       mInput(2 * READ_CHUNK * aChannels),
@@ -815,36 +825,78 @@ TimeStretcher::TimeStretcher(unsigned int aChannels, float aSamplerate)
 
 TimeStretcher::~TimeStretcher() = default;
 
-bool TimeStretcher::init()
+bool TimeStretcher::lacksPhaseVocoder(double aLowestTempo, float aPitch) const
 {
-	return mPassThrough && mPhaseVocoder && mWsola && mInput.mData && mTail.mData && mJoinScore.mData && mPhaseVocoder->init(mChannels, mSamplerate) &&
-	       mWsola->init() && reserve(mTempo);
+	return !mPhaseVocoder && (aPitch != 1.0f || std::min(aLowestTempo, mLowestTempo) < 1.0);
 }
 
-bool TimeStretcher::reserve(double aTempo)
+bool TimeStretcher::lacksWsola(double aHighestTempo, float aPitch) const
 {
+	return !mWsola && aPitch == 1.0f && std::max(aHighestTempo, mHighestTempo) > 1.0;
+}
+
+void TimeStretcher::takeEngines(TimeStretcher &aOther)
+{
+	if (!mPhaseVocoder)
+		mPhaseVocoder = std::move(aOther.mPhaseVocoder);
+	if (!mWsola)
+		mWsola = std::move(aOther.mWsola);
+}
+
+bool TimeStretcher::reserve(double aLowestTempo, double aHighestTempo, float aPitch)
+{
+	if (!mPassThrough || !mInput.mData || !mTail.mData || !mJoinScore.mData)
+		return false;
+	const double highest = std::max(aHighestTempo, mHighestTempo);
 	// everything that depends on the tempo is at most this long, give or take a few seconds
-	if (aTempo * mSamplerate > MAX_BUFFER_FRAMES)
+	if (highest * mSamplerate > MAX_BUFFER_FRAMES)
 		return false;
-	if (!mWsola->reserve(aTempo))
-		return false;
-	// what either engine holds in flight, the slack on both sides of a join, and the source of a mix chunk and of the tail a join renders ahead
-	const unsigned int held = std::max(mPhaseVocoder->primeLength(aTempo), mWsola->primeLength(aTempo)) + 2 * mJoinSlack +
-	                          (unsigned int)std::ceil(aTempo * (SAMPLE_GRANULARITY + mJoinFrames)) + READ_CHUNK;
-	// and as much again, so that the frames still needed only have to be moved back to the front once in a while
-	const unsigned int needed = 2 * held;
-	if (needed <= mSourceFrames)
-		return true;
-	AlignedFloatBuffer bigger(needed * mChannels);
-	if (!bigger.mData)
-		return false;
-	if (mPrimed)
+
+	std::unique_ptr<PhaseVocoderEngine> newPhaseVocoder;
+	if (lacksPhaseVocoder(aLowestTempo, aPitch))
 	{
-		for (unsigned int ch = 0; ch < mChannels; ch++)
-			memcpy(lane(bigger, ch, needed), lane(mSource, ch, mSourceFrames), (size_t)(mRead - mSourceStart) * sizeof(float));
+		newPhaseVocoder.reset(new (std::nothrow) PhaseVocoderEngine());
+		if (!newPhaseVocoder || !newPhaseVocoder->init(mChannels, mSamplerate))
+			return false;
 	}
-	mSource.swap(bigger);
-	mSourceFrames = needed;
+	std::unique_ptr<WsolaEngine> newWsola;
+	if (lacksWsola(aHighestTempo, aPitch))
+	{
+		newWsola.reset(new (std::nothrow) WsolaEngine(mChannels, mSamplerate));
+		if (!newWsola || !newWsola->init())
+			return false;
+	}
+	const PhaseVocoderEngine *phaseVocoder = newPhaseVocoder ? newPhaseVocoder.get() : mPhaseVocoder.get();
+	WsolaEngine *wsola = newWsola ? newWsola.get() : mWsola.get();
+	if (wsola && !wsola->reserve(highest))
+		return false;
+
+	// what either engine holds in flight, the slack on both sides of a join, and the source of a mix chunk and of the tail a join renders ahead
+	const unsigned int inFlight = std::max(phaseVocoder ? phaseVocoder->primeLength(highest) : 0u, wsola ? wsola->primeLength(highest) : 0u);
+	const unsigned int held = inFlight + 2 * mJoinSlack + (unsigned int)std::ceil(highest * (SAMPLE_GRANULARITY + mJoinFrames)) + READ_CHUNK;
+	// and as much again, so that the frames still needed only have to be moved back to the front once in a while, and for what changes of tempo
+	// can add to what the time-domain engine holds
+	const unsigned int needed = 2 * held;
+	if (needed > mSourceFrames)
+	{
+		AlignedFloatBuffer bigger(needed * mChannels);
+		if (!bigger.mData)
+			return false;
+		if (mPrimed)
+		{
+			for (unsigned int ch = 0; ch < mChannels; ch++)
+				memcpy(lane(bigger, ch, needed), lane(mSource, ch, mSourceFrames), (size_t)(mRead - mSourceStart) * sizeof(float));
+		}
+		mSource.swap(bigger);
+		mSourceFrames = needed;
+	}
+
+	if (newPhaseVocoder)
+		mPhaseVocoder = std::move(newPhaseVocoder);
+	if (newWsola)
+		mWsola = std::move(newWsola);
+	mLowestTempo = std::min(aLowestTempo, mLowestTempo);
+	mHighestTempo = highest;
 	return true;
 }
 
@@ -1085,9 +1137,9 @@ void TimeStretcher::join(AudioSourceInstance *aVoice)
 void TimeStretcher::render(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aFrames, unsigned int aStride)
 {
 	const double owed = aFrames * mEngineTempo + mCarry;
-	unsigned int need = (unsigned int)owed;
-	mCarry = owed - need;
-	need += mEngine->inputDeficit();
+	const int whole = (int)owed;
+	mCarry = owed - whole;
+	const unsigned int need = (unsigned int)std::max(whole + mEngine->inputDeficit(), 0);
 
 	// the source frames come in over reads of at most READ_CHUNK each, with the output split in proportion, and each read's share goes through
 	// process() in slices of at most PROCESS_CHUNK output frames: the phase vocoder places its analysis blocks linearly across each call's

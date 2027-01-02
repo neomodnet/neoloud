@@ -28,6 +28,7 @@ freely, subject to the following restrictions:
 
 #include "soloud_containers.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -42,7 +43,8 @@ class AudioSourceInstance;
 //
 // Two engines do the stretching: a tempo above 1.0 with no pitch shift uses a time-domain one (WSOLA, which copies stretches of the waveform
 // intact and anchors the source's distinct onsets to their nominal output time), everything else a phase vocoder (smooth when slowing down,
-// and the one that shifts pitch). At a tempo of 1.0 with no pitch shift the source passes through untouched.
+// and the one that shifts pitch). At a tempo of 1.0 with no pitch shift the source passes through untouched. Each engine only exists once
+// reserve() was called for a tempo and pitch that need it.
 //
 // Before it produces anything an engine is primed with primeLength() source frames, which aligns its first output frame with the first
 // primed frame, so the voice's position needs no latency term. That happens in the audio thread's first produce() after the stage is engaged
@@ -63,9 +65,6 @@ public:
 	TimeStretcher(unsigned int aChannels, float aSamplerate);
 	~TimeStretcher();
 
-	// Has to be called before anything else. Returns false if there isn't enough memory, and the stage can't be used then.
-	[[nodiscard]] bool init();
-
 	TimeStretcher(const TimeStretcher &) = delete;
 	TimeStretcher &operator=(const TimeStretcher &) = delete;
 	TimeStretcher(TimeStretcher &&) = delete;
@@ -77,15 +76,24 @@ public:
 	// Forget the audio in flight: the source was seeked, so the next produce() primes again from its new position
 	void invalidate();
 
-	// Allocate what the stage needs for any tempo between the ones this was called for, so that setTempo(), which needs it to have been called,
-	// doesn't allocate. init() does this for a tempo of 1.0. Returns false and changes nothing if there isn't enough memory.
-	[[nodiscard]] bool reserve(double aTempo);
+	// Allocate what the stage needs for any tempo between 1.0 and the ones this was called for, with a pitch shift of aPitch, so that nothing
+	// else has to allocate. Has to be called before anything else, and before changing the tempo or pitch to what it wasn't called for. Returns
+	// false and changes nothing if there isn't enough memory.
+	[[nodiscard]] bool reserve(double aLowestTempo, double aHighestTempo, float aPitch);
+	// Whether reserve() would have to make an engine, which takes much longer than the rest of what it does
+	[[nodiscard]] bool lacksPhaseVocoder(double aLowestTempo, float aPitch) const;
+	[[nodiscard]] bool lacksWsola(double aHighestTempo, float aPitch) const;
+	// Take over the engines this one doesn't have from aOther, a stage for the same source that hasn't been used. reserve() still has to be called.
+	void takeEngines(TimeStretcher &aOther);
 	// Both take effect in the next produce() that isn't in the middle of a crossfade between engines. A new tempo then reaches the output
-	// the engine's outputLatency() later; the frames until then keep the old spacing
-	void setTempo(double aTempo) { mTempo = aTempo; }
+	// the engine's outputLatency() later; the frames until then keep the old spacing. The tempo stays within what was reserved, which the
+	// rounding of a fader may miss.
+	void setTempo(double aTempo) { mTempo = std::clamp(aTempo, mLowestTempo, mHighestTempo); }
 	void setPitch(float aPitch) { mPitch = aPitch; }
 	[[nodiscard]] double getTempo() const { return mTempo; }
 	[[nodiscard]] float getPitch() const { return mPitch; }
+	// The highest tempo reserved
+	[[nodiscard]] double getHighestTempo() const { return mHighestTempo; }
 
 	// Whether the stage has produced anything since it was engaged or invalidated, and accounts for the frames queued for resampling
 	[[nodiscard]] bool isPrimed() const { return mPrimed; }
@@ -158,6 +166,8 @@ private:
 	Engine *mEngine = nullptr; // the current one, null until the stage starts
 	const unsigned int mChannels;
 	const float mSamplerate;
+	double mLowestTempo = 1.0;
+	double mHighestTempo = 1.0;
 	// what was asked for, and what the current engine runs at
 	double mTempo = 1.0;
 	float mPitch = 1.0f;
