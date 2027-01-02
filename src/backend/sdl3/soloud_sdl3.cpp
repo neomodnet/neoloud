@@ -776,7 +776,15 @@ result sdl3_init(SoLoud::Soloud *aSoloud, unsigned int /*aFlags, Soloud::CLIP_RO
 
 	data->soloudInitialized.store(true);
 
-	// set up control functions
+	// start audio playback
+	if (!SDL_ResumeAudioDevice(data->deviceID))
+	{
+		SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "Failed to start audio device: %s", SDL_GetError());
+		soloud_sdl3_deinit(aSoloud);
+		return UNKNOWN_ERROR;
+	}
+
+	// set up control functions (only now, because other backends are tried if this one fails)
 	aSoloud->mBackendCleanupFunc = soloud_sdl3_deinit;
 	aSoloud->mBackendPauseFunc = soloud_sdl3_pause;
 	aSoloud->mBackendResumeFunc = soloud_sdl3_resume;
@@ -787,14 +795,6 @@ result sdl3_init(SoLoud::Soloud *aSoloud, unsigned int /*aFlags, Soloud::CLIP_RO
 	aSoloud->mSetDeviceFunc = sdl3_set_device;
 
 	aSoloud->mBackendString = "SDL3";
-
-	// start audio playback
-	if (!SDL_ResumeAudioDevice(data->deviceID))
-	{
-		SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "Failed to start audio device: %s", SDL_GetError());
-		soloud_sdl3_deinit(aSoloud);
-		return UNKNOWN_ERROR;
-	}
 
 	SDL_LogInfo(SDL_LOG_CATEGORY_AUDIO, "SDL3 audio backend initialized");
 

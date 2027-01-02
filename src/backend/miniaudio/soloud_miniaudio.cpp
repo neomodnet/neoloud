@@ -1001,6 +1001,14 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 	data->latency.reset();
 	data->soloudInitialized.store(true);
 
+	result = ma_device_start(&data->device);
+	if (result != MA_SUCCESS)
+	{
+		soloud_miniaudio_deinit(aSoloud);
+		return UNKNOWN_ERROR;
+	}
+
+	// only now, because other backends are tried if this one fails
 	aSoloud->mBackendCleanupFunc = soloud_miniaudio_deinit;
 	aSoloud->mBackendPauseFunc = soloud_miniaudio_pause;
 	aSoloud->mBackendResumeFunc = soloud_miniaudio_resume;
@@ -1011,13 +1019,6 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 	aSoloud->mSetDeviceFunc = miniaudio_set_device;
 	aSoloud->mIsDeviceLostFunc = miniaudio_is_device_lost;
 	aSoloud->mGetDeviceLatencyFunc = miniaudio_get_device_latency;
-
-	result = ma_device_start(&data->device);
-	if (result != MA_SUCCESS)
-	{
-		soloud_miniaudio_deinit(aSoloud);
-		return UNKNOWN_ERROR;
-	}
 
 	aSoloud->mBackendString = "MiniAudio";
 
