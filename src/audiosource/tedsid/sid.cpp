@@ -130,6 +130,13 @@ const unsigned char SIDsound::envGenDRdivisors[256] = {
 
 void SIDsound::calcEnvelopeTable()
 {
+	// not set yet during construction, setSampleRate() gets back here
+	if (sampleRate == 0)
+	{
+		sidCyclesPerSampleInt = 0;
+		return;
+	}
+
 	// number of SIDsound envelope clocks per sample (0x1FFFFF)
 	const double deltaSampleCyclesFloat = ((double)sidBaseFreq * 256.0) / (double)sampleRate;
 	sidCyclesPerSampleInt = (unsigned int)(deltaSampleCyclesFloat + 0.5);
