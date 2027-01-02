@@ -2,11 +2,11 @@
 
 #include "soloud_bus.h"
 #include "soloud_queue.h"
+#include "soloud_thread.h"
 #include "soloud_timestretch.h"
 
 #include <atomic>
 #include <functional>
-#include <thread>
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
 
@@ -266,47 +266,79 @@ void testDuringMix()
 	soloud.deinit();
 }
 
-// one slot recycled as fast as possible while another thread asks about its handles
+// asks about the handles of a recycled slot, until it's told to stop
+struct Poller
+{
+	static constexpr int MAX_IDLE_POLLS = 1000;
+
+	SoLoud::Soloud &soloud;
+	std::atomic<SoLoud::handle> current{0};
+	std::atomic<bool> polling{false}, done{false};
+	int mismatches{0};
+
+	// a volume that identifies the voice, from the play index in its handle
+	static float volumeOf(unsigned int aPlayIndex) { return (float)(aPlayIndex % 1000 + 1) / 1000.0f; }
+
+	static void run(void *aPoller)
+	{
+		auto &self = *static_cast<Poller *>(aPoller);
+		SoLoud::handle previous = 0;
+		int idlePolls = 0;
+		while (!self.done)
+		{
+			// the voice that is about to go, and the one that is about to come
+			SoLoud::handle last = self.current;
+			for (SoLoud::handle h : {last, last + 0x1000})
+			{
+				float volume = self.soloud.getVolume(h);
+				if (volume != 0.0f && volume != volumeOf(h >> 12))
+					self.mismatches++;
+			}
+			self.polling = true;
+
+			idlePolls = last == previous ? idlePolls + 1 : 0;
+			previous = last;
+			if (idlePolls == MAX_IDLE_POLLS)
+			{
+				SoLoud::Thread::sleep(1);
+				idlePolls = 0;
+			}
+		}
+	}
+};
+
+// One slot recycled as fast as possible while another thread asks about its handles. Both threads sleep now and then, because on systems with
+// a single core or cooperative scheduling, the other one may not run otherwise (a yield doesn't guarantee that).
 void testRecycledSlot()
 {
 	constexpr int VOICES = 400000;
+	constexpr int VOICES_PER_SLEEP = 10000;
 	SoLoud::Soloud soloud;
 	SoLoud::result res = soloud.init(0, BACKEND, RATE, BUF, 2);
 	CHECK_RES(res);
 	HookSource source;
 
-	// a volume that identifies the voice, from the play index in its handle
-	auto volumeOf = [](unsigned int aPlayIndex) { return (float)(aPlayIndex % 1000 + 1) / 1000.0f; };
-	std::atomic<SoLoud::handle> current{0};
-	std::atomic<bool> polling{false}, done{false};
-	int mismatches = 0;
-	std::thread poller([&] {
-		while (!done)
-		{
-			// the voice that is about to go, and the one that is about to come
-			SoLoud::handle last = current;
-			for (SoLoud::handle h : {last, last + 0x1000})
-			{
-				float volume = soloud.getVolume(h);
-				if (volume != 0.0f && volume != volumeOf(h >> 12))
-					mismatches++;
-			}
-			polling = true;
-		}
-	});
-	while (!polling)
-		std::this_thread::yield();
+	Poller poller{soloud};
+	SoLoud::Thread::ThreadHandle thread = SoLoud::Thread::createThread(Poller::run, &poller);
+	CHECK(thread != nullptr);
+	if (!thread)
+		return;
+	while (!poller.polling)
+		SoLoud::Thread::sleep(1);
 	float out[BUF * 2];
 	for (int i = 0; i < VOICES; i++)
 	{
-		current = soloud.play(source, volumeOf(soloud.mPlayIndex));
+		poller.current = soloud.play(source, Poller::volumeOf(soloud.mPlayIndex));
 		if (i % 16 == 0)
 			soloud.mix(out, 64);
-		soloud.stop(current);
+		if (i % VOICES_PER_SLEEP == 0)
+			SoLoud::Thread::sleep(1);
+		soloud.stop(poller.current);
 	}
-	done = true;
-	poller.join();
-	CHECK(mismatches == 0);
+	poller.done = true;
+	SoLoud::Thread::wait(thread);
+	SoLoud::Thread::release(thread);
+	CHECK(poller.mismatches == 0);
 	soloud.deinit();
 }
 } // namespace
