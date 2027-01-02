@@ -23,6 +23,11 @@ freely, subject to the following restrictions:
    distribution.
 */
 
+// miniaudio needs the POSIX functions, which some standard libraries otherwise hide in strict C++ mode
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #define MINIAUDIO_IMPLEMENTATION
 
 #ifdef __linux__

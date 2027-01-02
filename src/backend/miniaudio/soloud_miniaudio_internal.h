@@ -36,6 +36,16 @@ freely, subject to the following restrictions:
 #define MA_NO_NODE_GRAPH
 #define MA_NO_ENGINE
 
+// platforms without dynamic libraries, such as game consoles (the vita only has the header by default)
+#if !defined(_WIN32) && (defined(__vita__) || !__has_include(<dlfcn.h>))
+#define MA_NO_RUNTIME_LINKING
+// these would have to be linked directly
+#define MA_NO_PULSEAUDIO
+#define MA_NO_JACK
+// miniaudio has no other backend for them, and initializing its null device would keep SoLoud from trying SDL3
+#define MA_NO_NULL
+#endif
+
 #ifdef __EMSCRIPTEN__
 #include "miniaudio-dev-0_12.h"
 #define SL_MA_VERSION 12
