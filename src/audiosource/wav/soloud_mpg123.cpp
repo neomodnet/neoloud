@@ -66,6 +66,7 @@ struct MPG123Decoder
 	off_t totalFrames;
 	int channels;
 	bool ended;
+	bool scanned;
 };
 
 namespace // static
@@ -97,6 +98,29 @@ off_t seekCallback(void *handle, off_t offset, int whence)
 	}
 
 	return static_cast<off_t>(file->pos());
+}
+
+// goes through the whole file to count the frames
+void scan(MPG123Decoder *aDecoder)
+{
+	off_t pos = mpg123_tell(aDecoder->handle);
+	if (mpg123_scan(aDecoder->handle) == MPG123_OK)
+	{
+		const off_t newLength = mpg123_length(aDecoder->handle);
+#ifdef _DEBUG
+		if (newLength != aDecoder->totalFrames)
+		{
+			SoLoud::logStdout("SoLoud::MPG123: did a full scan and got length %lld (was %lld)\n", (long long)newLength, (long long)aDecoder->totalFrames);
+		}
+#endif
+		aDecoder->totalFrames = newLength;
+		aDecoder->scanned = true;
+	}
+	else
+	{
+		aDecoder->checkMemory();
+	}
+	mpg123_seek(aDecoder->handle, pos, SEEK_SET);
 }
 } // namespace
 
@@ -213,23 +237,9 @@ MPG123Decoder *open(File *aFile, bool &aOutOfMemory)
 
 	if (needsFullScan)
 	{
-		off_t pos = mpg123_tell(decoder->handle);
-		if (mpg123_scan(decoder->handle) == MPG123_OK)
-		{
-			const off_t newLength = mpg123_length(decoder->handle);
-#ifdef _DEBUG
-			if (newLength != decoder->totalFrames)
-			{
-				SoLoud::logStdout("SoLoud::MPG123::open: did a full scan and got length %lld (was %lld)\n", (long long)newLength, (long long)decoder->totalFrames);
-			}
-#endif
-			decoder->totalFrames = newLength;
-		}
-		else if (decoder->totalFrames < MPG123_OK)
-		{
+		scan(decoder.get());
+		if (decoder->totalFrames < MPG123_OK)
 			decoder->totalFrames = 0;
-		}
-		mpg123_seek(decoder->handle, pos, SEEK_SET);
 	}
 
 	if (decoder->totalFrames <= 0)
@@ -258,6 +268,13 @@ int getSampleRate(MPG123Decoder *aDecoder)
 
 off_t getTotalFrameCount(MPG123Decoder *aDecoder)
 {
+	return aDecoder->totalFrames;
+}
+
+off_t findTotalFrameCount(MPG123Decoder *aDecoder)
+{
+	if (!aDecoder->scanned)
+		scan(aDecoder);
 	return aDecoder->totalFrames;
 }
 

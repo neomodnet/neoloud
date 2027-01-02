@@ -47,7 +47,10 @@ MPG123Decoder *open(File *aFile, bool &aOutOfMemory);
 void close(MPG123Decoder *aDecoder);
 int getChannels(MPG123Decoder *aDecoder);
 int getSampleRate(MPG123Decoder *aDecoder);
+// can be an estimate
 off_t getTotalFrameCount(MPG123Decoder *aDecoder);
+// the exact number, this reads the whole file
+off_t findTotalFrameCount(MPG123Decoder *aDecoder);
 size_t readFrames(MPG123Decoder *aDecoder, size_t aFrameCount, float *aBuffer);
 off_t seekToFrame(MPG123Decoder *aDecoder, off_t aFrame);
 off_t getCurrentFrame(MPG123Decoder *aDecoder);
@@ -60,6 +63,7 @@ inline void close(MPG123Decoder * /*aDecoder*/) { ; }
 inline int getChannels(MPG123Decoder * /*aDecoder*/) { return -1; }
 inline int getSampleRate(MPG123Decoder * /*aDecoder*/) { return -1; }
 inline off_t getTotalFrameCount(MPG123Decoder * /*aDecoder*/) { return -1; }
+inline off_t findTotalFrameCount(MPG123Decoder * /*aDecoder*/) { return -1; }
 inline size_t readFrames(MPG123Decoder * /*aDecoder*/, size_t /*aFrameCount*/, float * /*aBuffer*/) { return 0; }
 inline off_t seekToFrame(MPG123Decoder * /*aDecoder*/, off_t /*aFrame*/) { return -1; }
 inline off_t getCurrentFrame(MPG123Decoder * /*aDecoder*/) { return -1; }

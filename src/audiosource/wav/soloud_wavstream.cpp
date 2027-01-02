@@ -608,19 +608,19 @@ result WavStream::loadmpg123(File *fp)
 	}
 
 	mBaseSamplerate = (float)MPG123::getSampleRate(decoder);
-	off_t totalFrames = MPG123::getTotalFrameCount(decoder);
+	off_t totalFrames = MPG123::findTotalFrameCount(decoder);
 
 	if (totalFrames <= 0)
 	{
 		MPG123::close(decoder);
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	mSampleCount = (unsigned int)totalFrames;
 	mFiletype = WAVSTREAM_MPG123;
 
 	MPG123::close(decoder);
-	return SO_NO_ERROR;
+	return outOfMemory ? OUT_OF_MEMORY : SO_NO_ERROR;
 }
 
 result WavStream::loaddrmp3(File *fp)
