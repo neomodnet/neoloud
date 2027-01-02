@@ -725,11 +725,19 @@ result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsi
 	unsigned long long framesRead = readFrames(decoder, totalFrames, *aData);
 	close(decoder);
 
-	if (framesRead != totalFrames)
+	if (framesRead == 0 || outOfMemory)
 	{
 		delete[] *aData;
 		*aData = nullptr;
 		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
+	}
+
+	// the length from the container can be too long, the channels have to follow each other without a gap
+	if (framesRead < totalFrames)
+	{
+		for (unsigned int ch = 1; ch < *aChannels; ch++)
+			memmove(*aData + ch * framesRead, *aData + ch * totalFrames, (size_t)framesRead * sizeof(float));
+		*aSampleCount = (unsigned int)framesRead;
 	}
 
 	return SO_NO_ERROR;
