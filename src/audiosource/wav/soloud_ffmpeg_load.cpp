@@ -88,13 +88,8 @@ typedef void(*OBJHANDLE);
 
 #include "soloud_ffmpeg.h"
 #include "soloud_ffmpeg_load.h"
+#include "soloud_internal.h"
 #include "soloud_thread.h"
-
-#ifdef _MSC_VER
-#ifndef strncasecmp
-#define strncasecmp _strnicmp
-#endif
-#endif
 
 namespace SoLoud::FFmpeg::FFmpegLoader
 {
@@ -155,15 +150,15 @@ int parse_log_level_from_env()
 		return default_level;
 
 	// TODO: check if this down-shifting makes any sense in practice
-	if (strncasecmp(env, "debug", sizeof("debug") - 1) == 0)
+	if (startsWithIgnoreCase(env, "debug"))
 		return is_debug ? AV_LOG_VERBOSE : AV_LOG_INFO;
-	if (strncasecmp(env, "info", sizeof("info") - 1) == 0)
+	if (startsWithIgnoreCase(env, "info"))
 		return is_debug ? AV_LOG_INFO : AV_LOG_WARNING;
-	if (strncasecmp(env, "warn", sizeof("warn") - 1) == 0)
+	if (startsWithIgnoreCase(env, "warn"))
 		return is_debug ? AV_LOG_WARNING : AV_LOG_ERROR;
-	if (strncasecmp(env, "error", sizeof("error") - 1) == 0)
+	if (startsWithIgnoreCase(env, "error"))
 		return is_debug ? AV_LOG_ERROR : AV_LOG_FATAL;
-	if (strncasecmp(env, "none", sizeof("none") - 1) == 0)
+	if (startsWithIgnoreCase(env, "none"))
 		return 0;
 
 	// unknown

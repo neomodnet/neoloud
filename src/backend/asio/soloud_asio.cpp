@@ -138,13 +138,13 @@ unsigned int parse_log_level_from_env()
 #endif
 	}
 
-	if (_strnicmp(env, "debug", sizeof("debug") - 1) == 0)
+	if (startsWithIgnoreCase(env, "debug"))
 		return LOG_DEBUG;
-	if (_strnicmp(env, "info", sizeof("info") - 1) == 0)
+	if (startsWithIgnoreCase(env, "info"))
 		return LOG_INFO;
-	if (_strnicmp(env, "warn", sizeof("warn") - 1) == 0)
+	if (startsWithIgnoreCase(env, "warn"))
 		return LOG_WARNING;
-	if (_strnicmp(env, "error", sizeof("error") - 1) == 0)
+	if (startsWithIgnoreCase(env, "error"))
 		return LOG_ERROR;
 
 #ifdef _DEBUG

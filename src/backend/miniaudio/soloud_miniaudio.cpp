@@ -180,13 +180,6 @@ void get_base_identifier(const char *identifier, char *baseIdentifier, size_t ba
 	baseIdentifier[len] = '\0';
 }
 
-#ifdef _MSC_VER
-#include <string.h>
-#ifndef strncasecmp
-#define strncasecmp _strnicmp
-#endif
-#endif
-
 ma_uint32 parse_log_level_from_env()
 {
 	const char *env = getenv("SOLOUD_DEBUG");
@@ -199,15 +192,15 @@ ma_uint32 parse_log_level_from_env()
 #endif
 	}
 
-	if (strncasecmp(env, "debug", sizeof("debug") - 1) == 0)
+	if (startsWithIgnoreCase(env, "debug"))
 		return MA_LOG_LEVEL_DEBUG;
-	if (strncasecmp(env, "info", sizeof("info") - 1) == 0)
+	if (startsWithIgnoreCase(env, "info"))
 		return MA_LOG_LEVEL_INFO;
-	if (strncasecmp(env, "warn", sizeof("warn") - 1) == 0)
+	if (startsWithIgnoreCase(env, "warn"))
 		return MA_LOG_LEVEL_WARNING;
-	if (strncasecmp(env, "error", sizeof("error") - 1) == 0)
+	if (startsWithIgnoreCase(env, "error"))
 		return MA_LOG_LEVEL_ERROR;
-	if (strncasecmp(env, "none", sizeof("none") - 1) == 0)
+	if (startsWithIgnoreCase(env, "none"))
 		return 0;
 
 	// default fallback for unrecognized values
@@ -228,33 +221,33 @@ SL_MA_BACKEND_TYPE parse_backend_from_env()
 		return SL_MA_BACKEND_UNDEFINED; // none
 	}
 
-	if (strncasecmp(env, "null", sizeof("null") - 1) == 0)
+	if (startsWithIgnoreCase(env, "null"))
 		return SL_MA_BACKEND(null);
-	if (strncasecmp(env, "wasapi", sizeof("wasapi") - 1) == 0)
+	if (startsWithIgnoreCase(env, "wasapi"))
 		return SL_MA_BACKEND(wasapi);
-	if (strncasecmp(env, "dsound", sizeof("dsound") - 1) == 0)
+	if (startsWithIgnoreCase(env, "dsound"))
 		return SL_MA_BACKEND(dsound);
-	if (strncasecmp(env, "winmm", sizeof("winmm") - 1) == 0)
+	if (startsWithIgnoreCase(env, "winmm"))
 		return SL_MA_BACKEND(winmm);
-	if (strncasecmp(env, "coreaudio", sizeof("coreaudio") - 1) == 0)
+	if (startsWithIgnoreCase(env, "coreaudio"))
 		return SL_MA_BACKEND(coreaudio);
-	if (strncasecmp(env, "sndio", sizeof("sndio") - 1) == 0)
+	if (startsWithIgnoreCase(env, "sndio"))
 		return SL_MA_BACKEND(sndio);
-	if (strncasecmp(env, "audio4", sizeof("audio4") - 1) == 0)
+	if (startsWithIgnoreCase(env, "audio4"))
 		return SL_MA_BACKEND(audio4);
-	if (strncasecmp(env, "oss", sizeof("oss") - 1) == 0)
+	if (startsWithIgnoreCase(env, "oss"))
 		return SL_MA_BACKEND(oss);
-	if ((strncasecmp(env, "pulseaudio", sizeof("pulseaudio") - 1) == 0) || (strncasecmp(env, "pulse", sizeof("pulse") - 1) == 0))
+	if (startsWithIgnoreCase(env, "pulseaudio") || startsWithIgnoreCase(env, "pulse"))
 		return SL_MA_BACKEND(pulseaudio);
-	if (strncasecmp(env, "alsa", sizeof("alsa") - 1) == 0)
+	if (startsWithIgnoreCase(env, "alsa"))
 		return SL_MA_BACKEND(alsa);
-	if (strncasecmp(env, "jack", sizeof("jack") - 1) == 0)
+	if (startsWithIgnoreCase(env, "jack"))
 		return SL_MA_BACKEND(jack);
-	if (strncasecmp(env, "aaudio", sizeof("aaudio") - 1) == 0)
+	if (startsWithIgnoreCase(env, "aaudio"))
 		return SL_MA_BACKEND(aaudio);
-	if (strncasecmp(env, "opensl", sizeof("opensl") - 1) == 0)
+	if (startsWithIgnoreCase(env, "opensl"))
 		return SL_MA_BACKEND(opensl);
-	if (strncasecmp(env, "webaudio", sizeof("webaudio") - 1) == 0)
+	if (startsWithIgnoreCase(env, "webaudio"))
 		return SL_MA_BACKEND(webaudio);
 
 	// default fallback

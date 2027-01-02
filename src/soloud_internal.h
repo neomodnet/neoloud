@@ -53,6 +53,18 @@ result asio_init(SoLoud::Soloud *aSoloud, unsigned int aFlags = Soloud::CLIP_ROU
 result miniaudio_enumerate_devices(SoLoud::Soloud *aSoloud);
 result sdl3_enumerate_devices(SoLoud::Soloud *aSoloud);
 result asio_enumerate_devices(SoLoud::Soloud *aSoloud);
+
+// for environment variables and driver names (only ignores the case of ASCII letters). strncasecmp is not available everywhere
+inline bool startsWithIgnoreCase(const char *aString, const char *aPrefix)
+{
+	auto toLower = [](char aChar) { return (aChar >= 'A' && aChar <= 'Z') ? static_cast<char>(aChar - 'A' + 'a') : aChar; };
+	for (; *aPrefix; aString++, aPrefix++)
+	{
+		if (toLower(*aString) != toLower(*aPrefix))
+			return false;
+	}
+	return true;
+}
 }; // namespace SoLoud
 
 #define FOR_ALL_VOICES_PRE \

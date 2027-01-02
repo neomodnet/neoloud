@@ -66,13 +66,6 @@ result sdl3_enumerate_devices(SoLoud::Soloud * /*aSoloud*/)
 #include <bit>
 #endif
 
-#ifdef _MSC_VER
-#include <string.h>
-#ifndef strncasecmp
-#define strncasecmp _strnicmp
-#endif
-#endif
-
 namespace SoLoud
 {
 using namespace mixing; // SAMPLE_FORMAT
@@ -291,15 +284,15 @@ SDL_LogPriority parse_log_level_from_env()
 #endif
 	}
 
-	if (strncasecmp(env, "debug", sizeof("debug") - 1) == 0)
+	if (startsWithIgnoreCase(env, "debug"))
 		return SDL_LOG_PRIORITY_TRACE;
-	if (strncasecmp(env, "info", sizeof("info") - 1) == 0)
+	if (startsWithIgnoreCase(env, "info"))
 		return SDL_LOG_PRIORITY_INFO;
-	if (strncasecmp(env, "warn", sizeof("warn") - 1) == 0)
+	if (startsWithIgnoreCase(env, "warn"))
 		return SDL_LOG_PRIORITY_WARN;
-	if (strncasecmp(env, "error", sizeof("error") - 1) == 0)
+	if (startsWithIgnoreCase(env, "error"))
 		return SDL_LOG_PRIORITY_ERROR;
-	if (strncasecmp(env, "none", sizeof("none") - 1) == 0)
+	if (startsWithIgnoreCase(env, "none"))
 		return static_cast<SDL_LogPriority>(SDL_LOG_PRIORITY_CRITICAL + 1);
 
 	// default fallback for unrecognized values
@@ -347,12 +340,11 @@ void params_to_optimal_devconfig(SDL3Data *instance, SDL_AudioSpec *outSpec, uns
 
 #ifdef WINDOWS_VERSION
 	// unless it was explicitly requested to be lower, clamp to min 10ms on Windows if not using WASAPI (empirically, directsound blows up with anything lower)
-	if (strncasecmp(driver, "wasapi", sizeof("wasapi") - 1) != 0)
+	if (!startsWithIgnoreCase(driver, "wasapi"))
 		*outBufsize = std::max(((outSpec->freq * 10) + 999) / 1000u, *outBufsize);
 #elif defined(__linux__)
-	if (strncasecmp(driver, "pulseaudio", sizeof("pulseaudio") - 1) ==
-	    0)                                   // SDL seems to always return a buffer size 2x of what was requested (but only for pulseaudio)... why?
-		*outBufsize = (*outBufsize + 1) / 2; // curse integer truncation
+	if (startsWithIgnoreCase(driver, "pulseaudio")) // SDL seems to always return a buffer size 2x of what was requested (but only for pulseaudio)... why?
+		*outBufsize = (*outBufsize + 1) / 2;        // curse integer truncation
 #else // other platforms/drivers, just clamp to min 10ms (like windows non-wasapi)
 	*outBufsize = std::max(((outSpec->freq * 10) + 999) / 1000u, *outBufsize);
 #endif
