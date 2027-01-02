@@ -43,6 +43,8 @@ namespace SoLoud::FFmpeg
 using namespace FFmpegLoader::FFmpegFuncs;
 
 static const unsigned int IO_BUFFER_SIZE = 65536;
+// how many packets in a row can be unreadable before giving up on the rest of the file
+static const unsigned int MAX_UNREADABLE_PACKETS = 1000;
 
 namespace
 {
@@ -169,9 +171,15 @@ static bool decodeNextFrame(FFmpegDecoder *decoder)
 	if (decoder->endOfStream)
 		return false;
 
+	unsigned int unreadablePackets = 0;
 	while (true)
 	{
 		int ret = av_read_frame(decoder->formatContext, decoder->packet);
+
+		// skip what can't be read, there can be more after it (FFmpeg 9.1 returns an error for each empty packet in an Ogg file)
+		if (ret < 0 && ret != AVERROR_EOF && ret != AVERROR(ENOMEM) && ++unreadablePackets <= MAX_UNREADABLE_PACKETS)
+			continue;
+
 		if (!decoder->succeeded(ret))
 		{
 			// flush decoder at end of stream
@@ -190,6 +198,7 @@ static bool decodeNextFrame(FFmpegDecoder *decoder)
 			decoder->endOfStream = true;
 			return false;
 		}
+		unreadablePackets = 0;
 
 		if (decoder->packet->stream_index != decoder->audioStreamIndex)
 		{
