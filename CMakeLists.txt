@@ -185,6 +185,12 @@ set(SOLOUD_SOURCES
     src/c_api/soloud_c.cpp # the c api, which the c# bindings import from the shared library
 )
 
+# a universal macos binary is compiled once for each of several architectures, but checked for what the compiler supports only once
+list(LENGTH CMAKE_OSX_ARCHITECTURES SOLOUD_OSX_ARCHITECTURE_COUNT)
+if(APPLE AND SOLOUD_OSX_ARCHITECTURE_COUNT GREATER 1)
+    set(SOLOUD_UNIVERSAL TRUE)
+endif()
+
 # Collect SIMD definitions to apply later
 set(SOLOUD_SIMD_DEFINITIONS "")
 
@@ -242,20 +248,24 @@ endif()
 
 # Check for NEON support (always there on 64-bit ARM, without any flags)
 if(SOLOUD_WITH_NEON)
-    check_cxx_source_compiles("
-        #if !defined(__aarch64__) && !defined(_M_ARM64)
-        #error not 64-bit ARM
-        #endif
-        #include <arm_neon.h>
-        int main() { return 0; }
-    " COMPILER_SUPPORTS_NEON)
+    if(SOLOUD_UNIVERSAL AND CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
+        set(COMPILER_SUPPORTS_NEON TRUE)
+    else()
+        check_cxx_source_compiles("
+            #if !defined(__aarch64__) && !defined(_M_ARM64)
+            #error not 64-bit ARM
+            #endif
+            #include <arm_neon.h>
+            int main() { return 0; }
+        " COMPILER_SUPPORTS_NEON)
+    endif()
 
     if(COMPILER_SUPPORTS_NEON)
         list(APPEND SOLOUD_SIMD_DEFINITIONS SOLOUD_SUPPORT_NEON)
     endif()
 endif()
 
-if(NOT COMPILER_SUPPORTS_SSE2 AND NOT COMPILER_SUPPORTS_AVX2 AND NOT COMPILER_SUPPORTS_NEON)
+if(NOT SOLOUD_SIMD_DEFINITIONS)
     list(APPEND SOLOUD_SIMD_DEFINITIONS SOLOUD_DISABLE_SIMD)
 endif()
 
@@ -303,7 +313,20 @@ target_compile_definitions(soloud
         $<$<CONFIG:Debug>:ENABLE_ASSERTS>
 )
 
-if(SOLOUD_SIMD_DEFINITIONS)
+if(SOLOUD_UNIVERSAL)
+    # each architecture only gets its own (the compiler already ignores -msse2 and -mavx2 for arm)
+    foreach(ARCHITECTURE IN LISTS CMAKE_OSX_ARCHITECTURES)
+        set(ARCHITECTURE_DEFINITIONS ${SOLOUD_SIMD_DEFINITIONS})
+        if(ARCHITECTURE MATCHES "^arm64")
+            list(FILTER ARCHITECTURE_DEFINITIONS EXCLUDE REGEX "SSE2|AVX2")
+        else()
+            list(FILTER ARCHITECTURE_DEFINITIONS EXCLUDE REGEX "NEON")
+        endif()
+        foreach(DEFINITION IN LISTS ARCHITECTURE_DEFINITIONS)
+            target_compile_options(soloud PRIVATE "SHELL:-Xarch_${ARCHITECTURE} -D${DEFINITION}")
+        endforeach()
+    endforeach()
+elseif(SOLOUD_SIMD_DEFINITIONS)
     target_compile_definitions(soloud PRIVATE ${SOLOUD_SIMD_DEFINITIONS})
 endif()
 
