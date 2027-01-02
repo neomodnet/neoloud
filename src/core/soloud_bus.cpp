@@ -358,7 +358,7 @@ unsigned int Bus::getResampler()
 
 void Bus::setResampler(unsigned int aResampler)
 {
-	if (aResampler <= Soloud::RESAMPLER_CATMULLROM)
+	if (aResampler <= Soloud::RESAMPLER_SINC)
 		mResampler = aResampler;
 }
 

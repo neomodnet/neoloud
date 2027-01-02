@@ -141,11 +141,18 @@ public:
 		WAVE_FSAW
 	};
 
+	// Resamplers, for setMainResampler() and Bus::setResampler(). They only differ for sounds that don't play at the output sample rate.
+	// None of them keeps frequencies above half the output sample rate from aliasing when a sound plays faster than that rate.
 	enum RESAMPLER
 	{
+		// Nearest earlier sample: the cheapest one, and audibly distorted
 		RESAMPLER_POINT,
+		// Linear interpolation: cheap, dulls and distorts high frequencies
 		RESAMPLER_LINEAR,
-		RESAMPLER_CATMULLROM
+		// Cubic interpolation: cleaner than linear, mostly for low and middle frequencies
+		RESAMPLER_CATMULLROM,
+		// Windowed sinc interpolation over 8 samples: the only one that keeps high frequencies clean
+		RESAMPLER_SINC
 	};
 
 	// Initialize SoLoud. Must be called before SoLoud can be used.

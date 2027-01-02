@@ -154,7 +154,7 @@ public:
 	static_assert(InlineFloatArray::INLINE_FLOATS == InlineFloatArray::INLINE_CHANNELS * RESAMPLE_BUFFER_SIZE);
 
 	// Frames kept in the resample buffer before the read position, for interpolation that looks back. Silence at the start and after a seek.
-	static constexpr const unsigned int RESAMPLE_HISTORY{1};
+	static constexpr const unsigned int RESAMPLE_HISTORY{3};
 
 	InlineFloatArray mResampleBuffer; // Per-channel resample buffers
 	unsigned int mResampleBufferFill; // How many samples currently in buffer

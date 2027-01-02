@@ -48,7 +48,7 @@ void Soloud::setPostClipScaler(float aScaler)
 void Soloud::setMainResampler(unsigned int aResampler)
 {
 	lockAudioMutex_internal();
-	if (aResampler <= RESAMPLER_CATMULLROM)
+	if (aResampler <= RESAMPLER_SINC)
 		mResampler = aResampler;
 	unlockAudioMutex_internal();
 }

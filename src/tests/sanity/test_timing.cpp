@@ -1,5 +1,7 @@
 #include "sanity.h"
 
+#include "soloud_bus.h"
+
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
 
 // Test that relative play speed produces the expected playback duration.
@@ -221,6 +223,242 @@ void testCatmullRom()
 		PRINTINFO("Catmull-Rom over tempo %g: max error %g\n", tempo, maxError);
 	}
 	CHECK(maxError < 0.01f);
+
+	soloud.deinit();
+}
+
+// What a resampler makes of a position between two samples of aSource. Sinc gets close enough to the tone that the samples were taken from.
+static double referenceSample(const std::vector<float> &aSource, double aPos, double aToneStep, double aAmplitude, unsigned int aResampler)
+{
+	if (aResampler == SoLoud::Soloud::RESAMPLER_SINC)
+		return aAmplitude * std::sin(aPos * aToneStep);
+	const size_t at = (size_t)aPos;
+	const double t = aPos - at;
+	const double p0 = at > 0 ? aSource[at - 1] : 0.0, p1 = aSource[at], p2 = aSource[at + 1], p3 = aSource[at + 2];
+	if (aResampler == SoLoud::Soloud::RESAMPLER_POINT)
+		return p1;
+	if (aResampler == SoLoud::Soloud::RESAMPLER_LINEAR)
+		return p1 + (p2 - p1) * t;
+	return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+}
+
+// Test that sounds which play at the output rate come out unchanged, and continue from the right place when the rate changes to it and away from it
+void testUnityRate()
+{
+	const unsigned int backendSampleRate = 44100;
+	const unsigned int maxMixSize = 512;
+	const double toneStep = 1.0; // about 7 kHz
+	const double amplitude = 0.5;
+	const double panGain = std::sqrt(0.5); // of a centered sound
+	float scratch[maxMixSize * 2];
+
+	struct Stretch
+	{
+		float speed;
+		unsigned int frames;
+	};
+	const Stretch stretches[] = {
+	    {.speed = 1.0f,    .frames = 512},
+        {.speed = 1.0f,    .frames = 77 },
+        {.speed = 1.5f,    .frames = 333}, // leaves the position between two samples
+	    {.speed = 1.0f,    .frames = 512},
+        {.speed = 1.0f,    .frames = 100},
+        {.speed = 0.5f,    .frames = 101}, // and back on one
+	    {.speed = 1.0f,    .frames = 512},
+        {.speed = 2.0f,    .frames = 200},
+        {.speed = 1.0f,    .frames = 300},
+	    {.speed = 1.3719f, .frames = 250}, // doesn't get close to another sample, where rounding would decide which one point sampling takes
+	    {.speed = 1.0f,    .frames = 512},
+        {.speed = 1.0f,    .frames = 512},
+	};
+
+	std::vector<float> source(16384);
+	for (size_t i = 0; i < source.size(); i++)
+		source[i] = (float)(amplitude * std::sin(i * toneStep));
+
+	SoLoud::Soloud soloud;
+	SoLoud::result res = soloud.init(0, BACKEND, backendSampleRate, 2048, 2);
+	CHECK_RES(res);
+	soloud.setPostClipScaler(1.0f);
+
+	SoLoud::Wav wav;
+	res = wav.loadRawWave(source.data(), (unsigned int)source.size(), (float)backendSampleRate, 1, true, false);
+	CHECK_RES(res);
+
+	for (unsigned int resampler :
+	     {SoLoud::Soloud::RESAMPLER_POINT, SoLoud::Soloud::RESAMPLER_LINEAR, SoLoud::Soloud::RESAMPLER_CATMULLROM, SoLoud::Soloud::RESAMPLER_SINC})
+	{
+		soloud.setMainResampler(resampler);
+		CHECK(soloud.getMainResampler() == resampler);
+
+		SoLoud::handle h = soloud.play(wav);
+		double pos = 0.0;
+		double maxError = 0.0;
+		double maxUnchangedError = 0.0;
+		double maxPositionError = 0.0;
+		for (const Stretch &stretch : stretches)
+		{
+			soloud.setRelativePlaySpeed(h, stretch.speed);
+			const double step = (float)backendSampleRate * stretch.speed / (double)backendSampleRate;
+			soloud.mix(scratch, stretch.frames);
+			for (unsigned int i = 0; i < stretch.frames; i++)
+			{
+				const double at = pos + i * step;
+				// the silence before the start isn't part of the tone
+				if (resampler == SoLoud::Soloud::RESAMPLER_SINC && at != std::floor(at) && at < 4.0)
+					continue;
+				maxError = std::max(maxError, std::abs(scratch[i * 2] - referenceSample(source, at, toneStep, amplitude, resampler) * panGain));
+				if (stretch.speed == 1.0f && pos == std::floor(pos))
+					maxUnchangedError = std::max(maxUnchangedError, std::abs(scratch[i * 2] - source[(size_t)at] * panGain));
+			}
+			pos += stretch.frames * step;
+			maxPositionError = std::max(maxPositionError, std::abs(soloud.getStreamPosition(h) * backendSampleRate - pos));
+		}
+		PRINTINFO("Resampler %u at changing speeds: max error %g, %g at the output rate, position %g\n", resampler, maxError, maxUnchangedError, maxPositionError);
+		CHECK(maxError < (resampler == SoLoud::Soloud::RESAMPLER_SINC ? 0.001 : 0.0001));
+		CHECK(maxUnchangedError < 0.0000002);
+		CHECK(maxPositionError < 0.001);
+		soloud.stopAll();
+
+		// a voice that only ticks gets just as far
+		soloud.setInaudibleBehavior(h = soloud.play(wav), true, false);
+		soloud.mix(scratch, maxMixSize);
+		soloud.setVolume(h, 0.0f);
+		for (unsigned int block = 0; block < 3; block++)
+			soloud.mix(scratch, maxMixSize);
+		soloud.setVolume(h, 1.0f);
+		soloud.mix(scratch, maxMixSize); // ramps the volume up
+		soloud.mix(scratch, maxMixSize);
+		maxUnchangedError = 0.0;
+		for (unsigned int i = 0; i < maxMixSize; i++)
+			maxUnchangedError = std::max(maxUnchangedError, std::abs(scratch[i * 2] - source[(size_t)maxMixSize * 5 + i] * panGain));
+		PRINTINFO("Resampler %u after ticking inaudibly: max error %g\n", resampler, maxUnchangedError);
+		CHECK(maxUnchangedError < 0.0000002);
+		soloud.stopAll();
+	}
+
+	// a loop that doesn't fit the blocks
+	const unsigned int loopFrames = 3001;
+	const unsigned int seamFrames = 64; // crossfaded
+	res = wav.loadRawWave(source.data(), loopFrames, (float)backendSampleRate, 1, true, false);
+	CHECK_RES(res);
+	wav.setLooping(true);
+	SoLoud::handle h = soloud.play(wav);
+	double maxError = 0.0;
+	double maxPositionError = 0.0;
+	unsigned int at = 0;
+	for (unsigned int block = 0; block < 50; block++)
+	{
+		soloud.mix(scratch, maxMixSize);
+		for (unsigned int i = 0; i < maxMixSize; i++, at = (at + 1) % loopFrames)
+		{
+			if (at >= seamFrames)
+				maxError = std::max(maxError, std::abs(scratch[i * 2] - source[at] * panGain));
+		}
+		maxPositionError = std::max(maxPositionError, std::abs(soloud.getStreamPosition(h) * backendSampleRate - at));
+	}
+	PRINTINFO("Loop at the output rate: max error %g, position %g\n", maxError, maxPositionError);
+	CHECK(maxError < 0.0000002);
+	CHECK(maxPositionError < 0.001);
+
+	soloud.deinit();
+}
+
+// Test that sinc interpolation follows a high tone in both channels, no matter how the output is split into blocks
+void testSinc()
+{
+	const unsigned int backendSampleRate = 44100;
+	const unsigned int outputSamples = 20000;
+	const unsigned int maxMixSize = 1024;
+	const double toneStep = 1.4; // about 10 kHz at 44.1 kHz
+	const double amplitude = 0.5;
+	const double tolerance = 0.002 * amplitude;
+	const double panGain = std::sqrt(0.5); // of a centered sound
+	float scratch[maxMixSize * 2];
+
+	SoLoud::Soloud soloud;
+	SoLoud::result res = soloud.init(0, BACKEND, backendSampleRate, 2048, 2);
+	CHECK_RES(res);
+	soloud.setMainResampler(SoLoud::Soloud::RESAMPLER_SINC);
+	soloud.setPostClipScaler(1.0f);
+
+	// the one after the last is refused
+	soloud.setMainResampler(SoLoud::Soloud::RESAMPLER_SINC + 1);
+	CHECK(soloud.getMainResampler() == SoLoud::Soloud::RESAMPLER_SINC);
+	SoLoud::Bus bus;
+	bus.setResampler(SoLoud::Soloud::RESAMPLER_SINC);
+	CHECK(bus.getResampler() == SoLoud::Soloud::RESAMPLER_SINC);
+	bus.setResampler(SoLoud::Soloud::RESAMPLER_SINC + 1);
+	CHECK(bus.getResampler() == SoLoud::Soloud::RESAMPLER_SINC);
+
+	for (unsigned int sourceSampleRate : {96000u, 48000u, 32000u, 22050u, 8000u})
+	{
+		const double step = (double)sourceSampleRate / backendSampleRate;
+		const size_t frames = (size_t)(outputSamples * step) + 2048;
+		std::vector<float> source(frames * 2); // one channel after the other
+		for (size_t i = 0; i < frames; i++)
+		{
+			source[i] = (float)(amplitude * std::sin(i * toneStep));
+			source[i + frames] = (float)(amplitude * std::cos(i * toneStep));
+		}
+		SoLoud::Wav wav;
+		res = wav.loadRawWave(source.data(), (unsigned int)source.size(), (float)sourceSampleRate, 2, true, false);
+		CHECK_RES(res);
+
+		const auto measure = [&](unsigned int aMixSize, double aGain) {
+			double maxError = 0.0;
+			for (unsigned int done = 0; done + aMixSize <= outputSamples; done += aMixSize)
+			{
+				soloud.mix(scratch, aMixSize);
+				for (unsigned int i = 0; i < aMixSize; i++)
+				{
+					const double pos = (done + i) * step;
+					if (pos < 3.0) // where the silence before the start is among the samples
+						continue;
+					maxError = std::max(maxError, std::abs(scratch[i * 2] - amplitude * std::sin(pos * toneStep) * aGain));
+					maxError = std::max(maxError, std::abs(scratch[i * 2 + 1] - amplitude * std::cos(pos * toneStep) * aGain));
+				}
+			}
+			soloud.stopAll();
+			return maxError;
+		};
+		for (unsigned int mixSize : {maxMixSize, 512u, 333u, 7u})
+		{
+			soloud.play(wav);
+			const double maxError = measure(mixSize, panGain);
+			PRINTINFO("Sinc %u Hz, %u samples per mix: max error %g\n", sourceSampleRate, mixSize, maxError);
+			CHECK(maxError < tolerance);
+		}
+
+		// the bus itself plays at the output rate, and is panned as well
+		soloud.play(bus);
+		bus.play(wav);
+		const double maxError = measure(333, panGain * panGain);
+		PRINTINFO("Sinc %u Hz on a bus: max error %g\n", sourceSampleRate, maxError);
+		CHECK(maxError < tolerance);
+	}
+
+	// a constant signal stays constant between samples
+	std::vector<float> constant(8000, 0.5f);
+	SoLoud::Wav wav;
+	res = wav.loadRawWave(constant.data(), (unsigned int)constant.size(), 8000.0f, 1, true, false);
+	CHECK_RES(res);
+	SoLoud::handle h = soloud.play(wav);
+	soloud.mix(scratch, 512);
+	double maxError = 0.0;
+	for (unsigned int block = 0; block < 20; block++)
+	{
+		soloud.mix(scratch, 512);
+		for (unsigned int i = 0; i < 512; i++)
+			maxError = std::max(maxError, std::abs(scratch[i * 2] - 0.5 * panGain));
+	}
+	PRINTINFO("Sinc on a constant: max error %g\n", maxError);
+	CHECK(maxError < 0.000001);
+
+	// and the voice still ends by itself
+	for (unsigned int block = 0; block < 100 && soloud.isValidVoiceHandle(h); block++)
+		soloud.mix(scratch, 512);
+	CHECK(!soloud.isValidVoiceHandle(h));
 
 	soloud.deinit();
 }

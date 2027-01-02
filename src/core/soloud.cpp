@@ -791,6 +791,9 @@ unsigned int Soloud::resampleVoicePrecise_internal(AudioSourceInstance *voice,
 	case RESAMPLER_CATMULLROM:
 		lookaheadSamples = CATMULLROM_LOOKAHEAD;
 		break;
+	case RESAMPLER_SINC:
+		lookaheadSamples = SINC_LOOKAHEAD;
+		break;
 	}
 
 	// For chunked processing, we may not be able to produce all requested samples
@@ -1089,8 +1092,9 @@ void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsign
 		// 2. Source has ended AND we couldn't produce any output (high ratio case where
 		//    remaining samples < stepSize, making further progress impossible)
 		const unsigned int remainingSamples = voice->mResampleBufferFill - voice->mResampleBufferPos;
-		const unsigned int lookaheadSamples =
-		    (aResampler == RESAMPLER_CATMULLROM) ? ResamplingConstants::CATMULLROM_LOOKAHEAD : ResamplingConstants::LINEAR_LOOKAHEAD;
+		const unsigned int lookaheadSamples = (aResampler == RESAMPLER_SINC)         ? ResamplingConstants::SINC_LOOKAHEAD
+		                                      : (aResampler == RESAMPLER_CATMULLROM) ? ResamplingConstants::CATMULLROM_LOOKAHEAD
+		                                                                             : ResamplingConstants::LINEAR_LOOKAHEAD;
 		const bool bufferNearEmpty = remainingSamples <= lookaheadSamples;
 		// a time-stretch stage still holds the source's last audio for a while after the source has ended
 		const bool sourceDone = voice->hasEnded() && (!voice->mStretcher || voice->mStretcher->drained());

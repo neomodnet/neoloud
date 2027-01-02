@@ -246,6 +246,8 @@ static const TestEntry gTestTable[] = {
     {.name = "ffmpeg",         .func = testFFmpegLifetime,          .isBench = false, .usesLastKnown = false},
     {.name = "mixer",          .func = testMixer,                   .isBench = false, .usesLastKnown = false},
     {.name = "catmullrom",     .func = testCatmullRom,              .isBench = false, .usesLastKnown = false},
+    {.name = "unity",          .func = testUnityRate,               .isBench = false, .usesLastKnown = false},
+    {.name = "sinc",           .func = testSinc,                    .isBench = false, .usesLastKnown = false},
     {.name = "planar",         .func = testPlanarMix,               .isBench = false, .usesLastKnown = false},
     {.name = "timestretch",    .func = testTimeStretch,             .isBench = false, .usesLastKnown = false},
     {.name = "bench",          .func = testSpeedThings,             .isBench = true,  .usesLastKnown = false},

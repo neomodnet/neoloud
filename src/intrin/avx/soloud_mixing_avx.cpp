@@ -627,6 +627,67 @@ void MixerAVX::resample_channels(float **srcChannels, float *outputBuffer, unsig
 	__m256d step4 = _mm256_set1_pd(stepSize * 4.0);
 	__m256d step8 = _mm256_set1_pd(stepSize * 8.0);
 
+	if (lookahead == SINC_LOOKAHEAD)
+	{
+		const __m256d phases = _mm256_set1_pd(SINC_PHASES);
+		__m256d pos_lo = _mm256_set_pd(srcPosition + 3.0 * stepSize, srcPosition + 2.0 * stepSize, srcPosition + stepSize, srcPosition);
+		__m256d pos_hi = _mm256_add_pd(pos_lo, step4);
+
+		size_t i = 0;
+		const size_t simdCount = outputSamples & ~7u;
+		for (; i < simdCount; i += 8)
+		{
+			__m256d floor_lo = _mm256_floor_pd(pos_lo);
+			__m256d floor_hi = _mm256_floor_pd(pos_hi);
+			__m256d phase_lo = _mm256_mul_pd(_mm256_sub_pd(pos_lo, floor_lo), phases);
+			__m256d phase_hi = _mm256_mul_pd(_mm256_sub_pd(pos_hi, floor_hi), phases);
+			__m256d row_lo = _mm256_floor_pd(phase_lo);
+			__m256d row_hi = _mm256_floor_pd(phase_hi);
+
+			alignas(32) int idx[8];
+			alignas(32) int row[8];
+			alignas(32) float t[8];
+			_mm256_store_si256((__m256i *)idx, _mm256_set_m128i(_mm256_cvttpd_epi32(floor_hi), _mm256_cvttpd_epi32(floor_lo)));
+			_mm256_store_si256((__m256i *)row, _mm256_set_m128i(_mm256_cvttpd_epi32(row_hi), _mm256_cvttpd_epi32(row_lo)));
+			_mm256_store_ps(t, _mm256_set_m128(_mm256_cvtpd_ps(_mm256_sub_pd(phase_hi, row_hi)), _mm256_cvtpd_ps(_mm256_sub_pd(phase_lo, row_lo))));
+
+			// the coefficients are the same for all channels
+			__m256 coeffs[8];
+			for (size_t k = 0; k < 8; k++)
+			{
+				__m256 c0 = _mm256_load_ps(SINC_TABLE.mRows[row[k]]);
+				__m256 c1 = _mm256_load_ps(SINC_TABLE.mRows[row[k] + 1]);
+				coeffs[k] = _mm256_add_ps(c0, _mm256_mul_ps(_mm256_sub_ps(c1, c0), _mm256_broadcast_ss(&t[k])));
+			}
+
+			for (size_t ch = 0; ch < numChannels; ch++)
+			{
+				const float *taps = srcChannels[ch] - SINC_LOOKBACK;
+				__m256 p[8];
+				for (size_t k = 0; k < 8; k++)
+				{
+					p[k] = _mm256_mul_ps(_mm256_loadu_ps(taps + idx[k]), coeffs[k]);
+				}
+
+				// add up the products of each output sample
+				__m256 sum_0123 = _mm256_hadd_ps(_mm256_hadd_ps(p[0], p[1]), _mm256_hadd_ps(p[2], p[3]));
+				__m256 sum_4567 = _mm256_hadd_ps(_mm256_hadd_ps(p[4], p[5]), _mm256_hadd_ps(p[6], p[7]));
+				__m256 result = _mm256_add_ps(_mm256_permute2f128_ps(sum_0123, sum_4567, 0x20), _mm256_permute2f128_ps(sum_0123, sum_4567, 0x31));
+				_mm256_storeu_ps(outputBuffer + ch * outputStride + i, result);
+			}
+
+			pos_lo = _mm256_add_pd(pos_lo, step8);
+			pos_hi = _mm256_add_pd(pos_hi, step8);
+		}
+
+		for (size_t ch = 0; ch < numChannels; ch++)
+		{
+			Mixer::handleResampleRemainder((unsigned int)i, srcChannels[ch], outputBuffer + ch * outputStride, outputSamples, srcPosition, stepSize, availableInput,
+			                               lookahead);
+		}
+		return;
+	}
+
 	// Catmull-Rom coefficients
 	__m256 cr_scale = _mm256_set1_ps(CATMULLROM_SCALE);
 	__m256 cr_two = _mm256_set1_ps(CATMULLROM_LINEAR_COEFF);

@@ -161,9 +161,14 @@ public enum Waveform
 
 public enum Resampler
 {
+	/// <summary>Nearest earlier sample: the cheapest one, and audibly distorted</summary>
 	Point = 0,
+	/// <summary>Linear interpolation: cheap, dulls and distorts high frequencies</summary>
 	Linear = 1,
+	/// <summary>Cubic interpolation: cleaner than linear, mostly for low and middle frequencies</summary>
 	Catmullrom = 2,
+	/// <summary>Windowed sinc interpolation over 8 samples: the only one that keeps high frequencies clean</summary>
+	Sinc = 3,
 }
 
 public enum AttenuationModel

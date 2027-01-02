@@ -30,12 +30,71 @@ freely, subject to the following restrictions:
 #include "soloud_mixing_internal.h"
 
 #include <climits> // _MAX
+#include <numbers>
 #include <string.h>
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays, cppcoreguidelines-pro-type-member-init, hicpp-member-init)
 
 namespace SoLoud::mixing
 {
+namespace ResamplingConstants
+{
+static_assert(SINC_LOOKBACK <= AudioSourceInstance::RESAMPLE_HISTORY);
+
+static consteval SincTable makeSincTable()
+{
+	// Kaiser window shape: higher values suppress the images of low frequencies better, and those of high frequencies worse
+	constexpr double KAISER_BETA = 6.0;
+	constexpr unsigned int SERIES_TERMS = 24; // more than enough for both series to converge
+
+	SincTable table{};
+	for (unsigned int phase = 0; phase <= SINC_PHASES; phase++)
+	{
+		const double position = (double)phase / SINC_PHASES;
+
+		// sin(pi * position), measured from the nearer sample so that it is exactly 0 at both
+		const double angle = std::numbers::pi * (phase * 2 <= SINC_PHASES ? position : 1.0 - position);
+		double sine = 0.0;
+		double term = angle;
+		for (unsigned int i = 1; i <= SERIES_TERMS; i++)
+		{
+			sine += term;
+			term *= -angle * angle / ((2.0 * i) * (2.0 * i + 1.0));
+		}
+
+		double coeffs[SINC_TAPS]{};
+		double sum = 0.0;
+		for (unsigned int tap = 0; tap < SINC_TAPS; tap++)
+		{
+			const int sampleOffset = (int)tap - (int)SINC_LOOKBACK;
+			const double distance = position - sampleOffset;
+			const double sinc = distance == 0.0 ? 1.0 : (sampleOffset % 2 ? -sine : sine) / (std::numbers::pi * distance);
+
+			// the window is the modified Bessel function I0(beta * sqrt(1 - x^2)), whose series only has even powers
+			const double x = distance / (SINC_TAPS / 2.0);
+			const double quarterSquare = KAISER_BETA * KAISER_BETA * (1.0 - x * x) / 4.0;
+			double window = 0.0;
+			term = 1.0;
+			for (unsigned int i = 1; i <= SERIES_TERMS; i++)
+			{
+				window += term;
+				term *= quarterSquare / ((double)i * i);
+			}
+
+			coeffs[tap] = sinc * window;
+			sum += coeffs[tap];
+		}
+
+		// a constant signal stays constant
+		for (unsigned int tap = 0; tap < SINC_TAPS; tap++)
+			table.mRows[phase][tap] = (float)(coeffs[tap] / sum);
+	}
+	return table;
+}
+
+constinit const SincTable SINC_TABLE = makeSincTable();
+} // namespace ResamplingConstants
+
 Mixer &Mixer::get()
 {
 #if !defined(SOLOUD_DISABLE_SIMD)
@@ -770,7 +829,7 @@ void Mixer::handleResampleRemainder(unsigned int i, float *src, float *dst, unsi
 			float s1 = (intPos + 1 < availableInput) ? src[intPos + 1] : s0;
 			sample = s0 + (s1 - s0) * frac;
 		}
-		else // CATMULLROM_LOOKAHEAD
+		else if (lookahead == CATMULLROM_LOOKAHEAD)
 		{
 			float p0 = prev[intPos];
 			float p1 = src[intPos];
@@ -785,6 +844,24 @@ void Mixer::handleResampleRemainder(unsigned int i, float *src, float *dst, unsi
 			         ((CATMULLROM_LINEAR_COEFF * p1) + (-p0 + p2) * t +
 			          (CATMULLROM_QUAD_COEFFS[0] * p0 + CATMULLROM_QUAD_COEFFS[1] * p1 + CATMULLROM_QUAD_COEFFS[2] * p2 + CATMULLROM_QUAD_COEFFS[3] * p3) * t2 +
 			          (CATMULLROM_CUBIC_COEFFS[0] * p0 + CATMULLROM_CUBIC_COEFFS[1] * p1 + CATMULLROM_CUBIC_COEFFS[2] * p2 + CATMULLROM_CUBIC_COEFFS[3] * p3) * t3);
+		}
+		else // SINC_LOOKAHEAD
+		{
+			const double phase = (srcPos - intPos) * SINC_PHASES;
+			const unsigned int row = (unsigned int)phase;
+			const float t = (float)(phase - row);
+			const float *c0 = SINC_TABLE.mRows[row];
+			const float *c1 = SINC_TABLE.mRows[row + 1];
+			const float *taps = src + intPos - SINC_LOOKBACK;
+
+			// summed up in the same order as with SSE2
+			float sum[SINC_TAPS / 2];
+			for (size_t tap = 0; tap < SINC_TAPS / 2; tap++)
+			{
+				const size_t later = tap + SINC_TAPS / 2;
+				sum[tap] = taps[tap] * (c0[tap] + (c1[tap] - c0[tap]) * t) + taps[later] * (c0[later] + (c1[later] - c0[later]) * t);
+			}
+			sample = (sum[0] + sum[2]) + (sum[1] + sum[3]);
 		}
 
 		dst[i] = sample;

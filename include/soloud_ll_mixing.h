@@ -93,7 +93,8 @@ public:
 	 * @return                  outputSamples (always processes exactly the requested amount)
 	 *
 	 * Caller must ensure: availableInput >= floor(srcPosition + outputSamples * stepSize) + lookahead
-	 * The sample before each source buffer has to be readable as well (and isn't counted in availableInput): Catmull-Rom looks back by one.
+	 * AudioSourceInstance::RESAMPLE_HISTORY samples before each source buffer have to be readable as well (and aren't counted in availableInput):
+	 * Catmull-Rom looks back by one, and sinc by all of them.
 	 *
 	 * Uses AVX2 gather instructions when available, SSE with manual gathering as fallback,
 	 * or scalar for compatibility.

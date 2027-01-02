@@ -41,6 +41,7 @@ namespace ResamplingConstants
 inline constexpr unsigned int POINT_LOOKAHEAD = 1;      // Point sampling: just current sample
 inline constexpr unsigned int LINEAR_LOOKAHEAD = 2;     // Linear: current + next sample
 inline constexpr unsigned int CATMULLROM_LOOKAHEAD = 4; // Catmull-Rom: 4-point cubic interpolation
+inline constexpr unsigned int SINC_LOOKAHEAD = 5;       // Sinc: current + next 4 samples
 
 // Safety margin for high sample rate ratios to prevent buffer underruns
 inline constexpr unsigned int LOOKAHEAD_SAFETY_MARGIN = 8;
@@ -51,6 +52,17 @@ inline constexpr float CATMULLROM_SCALE = 0.5f;
 inline constexpr float CATMULLROM_LINEAR_COEFF = 2.0f;
 inline constexpr float CATMULLROM_QUAD_COEFFS[4]{2.0f, -5.0f, 4.0f, -1.0f};  // p0, p1, p2, p3 coefficients
 inline constexpr float CATMULLROM_CUBIC_COEFFS[4]{-1.0f, 3.0f, -3.0f, 1.0f}; // p0, p1, p2, p3 coefficients
+
+// Windowed sinc interpolation coefficients: a row of them for each of SINC_PHASES positions between two samples, and for the second sample
+// itself. Positions in between interpolate linearly between two rows. The first of the taps is SINC_LOOKBACK samples before the current one.
+inline constexpr unsigned int SINC_TAPS = 8;
+inline constexpr unsigned int SINC_LOOKBACK = SINC_TAPS - SINC_LOOKAHEAD;
+inline constexpr unsigned int SINC_PHASES = 32;
+struct SincTable
+{
+	alignas(32) float mRows[SINC_PHASES + 1][SINC_TAPS]; // aligned for AVX
+};
+extern const SincTable SINC_TABLE;
 } // namespace ResamplingConstants
 
 // Roundoff clipping algorithm constants

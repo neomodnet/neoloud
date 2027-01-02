@@ -79,9 +79,14 @@ extern "C"
 		SOLOUD_WAVE_HUMPS = 6,
 		SOLOUD_WAVE_FSQUARE = 7,
 		SOLOUD_WAVE_FSAW = 8,
+		// Nearest earlier sample: the cheapest one, and audibly distorted
 		SOLOUD_RESAMPLER_POINT = 0,
+		// Linear interpolation: cheap, dulls and distorts high frequencies
 		SOLOUD_RESAMPLER_LINEAR = 1,
+		// Cubic interpolation: cleaner than linear, mostly for low and middle frequencies
 		SOLOUD_RESAMPLER_CATMULLROM = 2,
+		// Windowed sinc interpolation over 8 samples: the only one that keeps high frequencies clean
+		SOLOUD_RESAMPLER_SINC = 3,
 		// The instances from this audio source should loop
 		AUDIOSOURCE_SHOULD_LOOP = 1,
 		// Only one instance of this audio source should play at the same time

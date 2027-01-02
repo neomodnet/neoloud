@@ -594,6 +594,55 @@ void MixerSSE::resample_channels(float **srcChannels, float *outputBuffer, unsig
 	SOLOUD_ASSERT(numChannels > 0);
 	SOLOUD_ASSERT(availableInput >= lookahead);
 
+	if (lookahead == SINC_LOOKAHEAD)
+	{
+		double srcPos = srcPosition;
+		size_t i = 0;
+		const size_t simdCount = outputSamples & ~3u;
+		for (; i < simdCount; i += 4)
+		{
+			// the coefficients are the same for all channels
+			size_t idx[4];
+			__m128 coeffs_lo[4];
+			__m128 coeffs_hi[4];
+			for (size_t k = 0; k < 4; k++)
+			{
+				idx[k] = (unsigned int)srcPos;
+				const double phase = (srcPos - (double)idx[k]) * SINC_PHASES;
+				const unsigned int row = (unsigned int)phase;
+				const __m128 t = _mm_set1_ps((float)(phase - row));
+				const float *c0 = SINC_TABLE.mRows[row];
+				const float *c1 = SINC_TABLE.mRows[row + 1];
+				const __m128 c0_lo = _mm_load_ps(c0);
+				const __m128 c0_hi = _mm_load_ps(c0 + 4);
+				coeffs_lo[k] = _mm_add_ps(c0_lo, _mm_mul_ps(_mm_sub_ps(_mm_load_ps(c1), c0_lo), t));
+				coeffs_hi[k] = _mm_add_ps(c0_hi, _mm_mul_ps(_mm_sub_ps(_mm_load_ps(c1 + 4), c0_hi), t));
+				srcPos += stepSize;
+			}
+
+			for (size_t ch = 0; ch < numChannels; ch++)
+			{
+				const float *taps = srcChannels[ch] - SINC_LOOKBACK;
+				__m128 sum[4];
+				for (size_t k = 0; k < 4; k++)
+				{
+					sum[k] = _mm_add_ps(_mm_mul_ps(_mm_loadu_ps(taps + idx[k]), coeffs_lo[k]), _mm_mul_ps(_mm_loadu_ps(taps + idx[k] + 4), coeffs_hi[k]));
+				}
+
+				// add up the products of each output sample
+				_MM_TRANSPOSE4_PS(sum[0], sum[1], sum[2], sum[3]);
+				_mm_storeu_ps(outputBuffer + ch * outputStride + i, _mm_add_ps(_mm_add_ps(sum[0], sum[2]), _mm_add_ps(sum[1], sum[3])));
+			}
+		}
+
+		for (size_t ch = 0; ch < numChannels; ch++)
+		{
+			Mixer::handleResampleRemainder((unsigned int)i, srcChannels[ch], outputBuffer + ch * outputStride, outputSamples, srcPosition, stepSize, availableInput,
+			                               lookahead);
+		}
+		return;
+	}
+
 	for (unsigned int ch = 0; ch < numChannels; ch++)
 	{
 		float *src = srcChannels[ch];
