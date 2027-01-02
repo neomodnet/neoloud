@@ -177,6 +177,17 @@ void testCore()
 	soloud.stopAll();
 	soloud.setGlobalVolume(1.0f);
 
+	// oscillators start halfway, go to the second value first, and cover the same range either way
+	SoLoud::Fader up, down;
+	up.setLFO(0.25f, 0.75f, 1.0, 0.0);
+	down.setLFO(0.75f, 0.25f, 1.0, 0.0);
+	for (int step = 0; step <= 20; step++)
+	{
+		const float value = up.get(step / 20.0);
+		CHECK(value >= 0.25f && value <= 0.75f && fabs(value + down.get(step / 20.0) - 1.0f) < 0.00001f);
+	}
+	CHECK(fabs(up.get(0.25) - 0.75f) < 0.00001f && fabs(down.get(0.25) - 0.25f) < 0.00001f);
+
 	h = soloud.play(wav);
 	soloud.setLooping(h, false);
 	int i;

@@ -26,7 +26,7 @@ freely, subject to the following restrictions:
 #include "soloud_internal.h"
 #include "soloud_timestretch.h"
 
-#include <cmath>
+#include <algorithm>
 
 // Core operations related to faders (not including filters)
 
@@ -164,14 +164,13 @@ result Soloud::oscillateTempo(handle aVoiceHandle, float aFrom, float aTo, time 
 	if (aTime <= 0 || aTo == aFrom || aFrom <= 0 || aTo <= 0)
 		return setTempo(aVoiceHandle, aTo);
 
-	// the oscillator always goes up from aFrom, see Fader::setLFO
-	const float highest = aFrom + std::abs(aTo - aFrom);
-	if (prepareTimeStretch_internal(aVoiceHandle, aFrom, highest, 0.0f) != SO_NO_ERROR)
+	const auto [lowest, highest] = std::minmax(aFrom, aTo);
+	if (prepareTimeStretch_internal(aVoiceHandle, lowest, highest, 0.0f) != SO_NO_ERROR)
 		return OUT_OF_MEMORY;
 	result res = SO_NO_ERROR;
 	FOR_ALL_VOICES_PRE
 	const TimeStretcher *stretcher = mVoice[ch]->mStretcher.get();
-	if (engageVoiceTimeStretch_internal(mVoice[ch], aFrom, highest, stretcher ? stretcher->getPitch() : 1.0f) != SO_NO_ERROR)
+	if (engageVoiceTimeStretch_internal(mVoice[ch], lowest, highest, stretcher ? stretcher->getPitch() : 1.0f) != SO_NO_ERROR)
 		res = OUT_OF_MEMORY;
 	else
 		mVoice[ch]->mTempoFader.setLFO(aFrom, aTo, aTime, mVoice[ch]->mStreamTime);

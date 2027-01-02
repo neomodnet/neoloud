@@ -586,16 +586,19 @@ void checkFade(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource)
 	CHECK(aSoloud.getTempo(h) == 1.0f);
 	ImpulseStats raw;
 	checkImpulses(back, 1.0, raw);
-	aSoloud.oscillateTempo(h, 0.9f, 1.1f, 0.5);
-	float low = 10.0f;
-	float high = 0.0f;
-	for (int b = 0; b < 100; b++)
+	for (const auto &[from, to] : {std::pair(0.9f, 1.1f), std::pair(1.1f, 0.9f)})
 	{
-		capture(aSoloud, h, 1);
-		low = std::min(low, aSoloud.getTempo(h));
-		high = std::max(high, aSoloud.getTempo(h));
+		aSoloud.oscillateTempo(h, from, to, 0.5);
+		float low = 10.0f;
+		float high = 0.0f;
+		for (int b = 0; b < 100; b++)
+		{
+			capture(aSoloud, h, 1);
+			low = std::min(low, aSoloud.getTempo(h));
+			high = std::max(high, aSoloud.getTempo(h));
+		}
+		CHECK(low >= 0.9f - 1e-4f && low < 0.92f && high <= 1.1f + 1e-4f && high > 1.08f);
 	}
-	CHECK(low >= 0.9f - 1e-4f && high <= 1.1f + 1e-4f && high > low);
 	aSoloud.setTempo(h, 1.0f);
 	CHECK(aSoloud.getTempo(h) == 1.0f);
 	aSoloud.stopAll();

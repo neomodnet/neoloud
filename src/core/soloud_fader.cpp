@@ -54,8 +54,6 @@ void Fader::setLFO(float aFrom, float aTo, double aTime, double aStartTime)
 	mTo = aTo;
 	mTime = aTime;
 	mDelta = (aTo - aFrom) / 2;
-	if (mDelta < 0)
-		mDelta = -mDelta;
 	mStartTime = aStartTime;
 	mEndTime = (float)M_PI * 2 / mTime;
 }
