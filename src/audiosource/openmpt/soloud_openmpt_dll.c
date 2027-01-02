@@ -48,7 +48,7 @@ static void *getDllProc(HMODULE aDllHandle, const char *aProcName)
 	return (void *)GetProcAddress(aDllHandle, (LPCSTR)aProcName);
 }
 
-#elif defined(__vita__)
+#elif defined(__vita__) || !__has_include(<dlfcn.h>) // the vita has the header, but not the functions in its standard library
 
 static void *openDll()
 {
@@ -57,6 +57,8 @@ static void *openDll()
 
 static void *getDllProc(void *aLibrary, const char *aProcName)
 {
+	(void)aLibrary;
+	(void)aProcName;
 	return NULL;
 }
 
