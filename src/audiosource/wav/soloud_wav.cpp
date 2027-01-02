@@ -298,23 +298,25 @@ result Wav::loadffmpeg(MemoryFile *aReader)
 	if (!mFFmpegRef)
 		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
-	float *data = nullptr;
-	unsigned int channels = 2, sampleCount = 0;
-	float sampleRate = 44100.0f;
+	FFmpeg::FFmpegDecoder *decoder = FFmpeg::open(aReader, outOfMemory, true);
+	if (!decoder)
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
-	result res = FFmpeg::loadToMemory(aReader, &data, &sampleCount, &channels, &sampleRate);
-	if (res != SO_NO_ERROR || sampleCount == 0)
-	{
-		delete[] data;
-		return res == OUT_OF_MEMORY ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
-	}
+	const unsigned int channels = FFmpeg::getChannels(decoder);
+	mBaseSamplerate = (float)FFmpeg::getSampleRate(decoder);
+	const result res = decodeFile(*this, FFmpeg::getTotalFrameCount(decoder), true, channels, outOfMemory, [&](size_t aFrames, float *aBuffer) {
+		float planar[SAMPLE_GRANULARITY * MAX_CHANNELS];
+		const size_t got = (size_t)FFmpeg::readFrames(decoder, aFrames, planar);
+		for (unsigned int ch = 0; ch < channels; ch++)
+		{
+			for (size_t i = 0; i < got; i++)
+				aBuffer[i * channels + ch] = planar[ch * aFrames + i];
+		}
+		return got;
+	});
+	FFmpeg::close(decoder);
 
-	mData = data;
-	mSampleCount = sampleCount;
-	mChannels = channels;
-	mBaseSamplerate = sampleRate;
-
-	return SO_NO_ERROR;
+	return res;
 }
 
 result Wav::testAndLoadFile(MemoryFile *aReader)

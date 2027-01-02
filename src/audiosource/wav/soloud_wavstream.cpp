@@ -474,8 +474,8 @@ result WavStreamInstance::rewind()
 
 bool WavStreamInstance::hasEnded()
 {
-	// check if we've reached the estimated sample count
-	if (mOffset >= mParent->mSampleCount)
+	// check if we've reached the sample count (FFmpeg's can be too low, and it knows when the file ends)
+	if (mOffset >= mParent->mSampleCount && mParent->mFiletype != WAVSTREAM_FFMPEG)
 		return true;
 
 	// the file couldn't be opened (or decoded) again, so there is nothing to wait for

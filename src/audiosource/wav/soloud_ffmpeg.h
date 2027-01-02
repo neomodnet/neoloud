@@ -69,9 +69,6 @@ namespace FFmpeg
 // ffmpeg decoder handle (opaque)
 struct FFmpegDecoder;
 
-// load audio data to memory using ffmpeg, the caller must hold a LibraryRef
-result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsigned int *aChannels, float *aSampleRate);
-
 // direct decoder interface (similar to dr_* decoders), the caller must hold a LibraryRef for as long as the decoder is open
 // Returns null on failure. aOutOfMemory is set if the reason is a lack of memory, here or later while decoding, so it has to outlive the decoder.
 FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot = false);

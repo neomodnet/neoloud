@@ -49,6 +49,8 @@ static const unsigned int MAX_UNREADABLE_PACKETS = 1000;
 static const unsigned int SEEK_WARMUP_MS = 100;
 // how much further back to go if that wasn't enough
 static const unsigned int SEEK_WARMUP_GROWTH = 4;
+// for files which don't say how long they are, in seconds
+static const unsigned int FALLBACK_DURATION = 300;
 
 namespace
 {
@@ -298,9 +300,6 @@ FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot)
 	AVCodecParameters *codecpar = nullptr;
 	const AVCodec *codec = nullptr;
 	AVDictionary *format_opts = nullptr;
-	double duration = 0.0;
-	unsigned long long totalFrames = 0;
-	unsigned int encoderDelaySamples = 0;
 
 	// setup io context
 	decoder->ioContext = new (std::nothrow) FFmpegIOContext();
@@ -432,23 +431,13 @@ FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot)
 	decoder->endOfStream = false;
 	decoder->seekable = (decoder->formatContext->pb && decoder->formatContext->pb->seekable);
 
-	// get encoder delay from the stream we just opened
-	if (stream->start_time != AV_NOPTS_VALUE && stream->start_time > 0)
-	{
-		double startTimeSeconds = (double)stream->start_time * stream->time_base.num / stream->time_base.den;
-		encoderDelaySamples = (unsigned int)floor(startTimeSeconds * decoder->sampleRate);
-	}
-
-	// calculate total frames - subtract encoder delay for BASS-like behavior
+	// this can be an estimate. the encoder delay isn't part of it
 	if (stream->duration > 0 && stream->time_base.den > 0)
-		duration = (double)stream->duration * stream->time_base.num / stream->time_base.den;
+		decoder->totalFrames = (unsigned long long)av_rescale_q(stream->duration, stream->time_base, {1, (int)decoder->sampleRate});
 	else if (decoder->formatContext->duration > 0)
-		duration = (double)decoder->formatContext->duration / AV_TIME_BASE;
+		decoder->totalFrames = (unsigned long long)av_rescale_q(decoder->formatContext->duration, {1, AV_TIME_BASE}, {1, (int)decoder->sampleRate});
 	else
-		duration = 300.0; // fallback
-
-	totalFrames = (unsigned int)floor(duration * decoder->sampleRate);
-	decoder->totalFrames = totalFrames > encoderDelaySamples ? totalFrames - encoderDelaySamples : totalFrames;
+		decoder->totalFrames = (unsigned long long)FALLBACK_DURATION * decoder->sampleRate;
 
 	decoder->frameBuffer = nullptr;
 	decoder->frameBufferSize = 0;
@@ -650,54 +639,6 @@ unsigned long long readFrames(FFmpegDecoder *decoder, unsigned long long framesT
 	}
 
 	return framesRead;
-}
-
-result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsigned int *aChannels, float *aSampleRate)
-{
-	constexpr bool oneshot = true;
-	bool outOfMemory = false;
-	FFmpegDecoder *decoder = open(aFile, outOfMemory, oneshot);
-	if (!decoder)
-		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
-
-	*aChannels = getChannels(decoder);
-	*aSampleRate = (float)getSampleRate(decoder);
-	unsigned long long totalFrames = getTotalFrameCount(decoder);
-
-	if (totalFrames == 0)
-	{
-		close(decoder);
-		return FILE_LOAD_FAILED;
-	}
-
-	*aSampleCount = (unsigned int)totalFrames;
-	// the number of frames has 32 bits, so this can only overflow if size_t does too
-	*aData = totalFrames <= SIZE_MAX / sizeof(float) / *aChannels ? new (std::nothrow) float[(size_t)totalFrames * *aChannels] : nullptr;
-	if (!*aData)
-	{
-		close(decoder);
-		return OUT_OF_MEMORY;
-	}
-
-	unsigned long long framesRead = readFrames(decoder, totalFrames, *aData);
-	close(decoder);
-
-	if (framesRead == 0 || outOfMemory)
-	{
-		delete[] *aData;
-		*aData = nullptr;
-		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
-	}
-
-	// the length from the container can be too long, the channels have to follow each other without a gap
-	if (framesRead < totalFrames)
-	{
-		for (unsigned int ch = 1; ch < *aChannels; ch++)
-			memmove(*aData + ch * framesRead, *aData + ch * totalFrames, (size_t)framesRead * sizeof(float));
-		*aSampleCount = (unsigned int)framesRead;
-	}
-
-	return SO_NO_ERROR;
 }
 
 unsigned int getChannels(FFmpegDecoder *decoder)
