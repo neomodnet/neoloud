@@ -27,7 +27,6 @@ freely, subject to the following restrictions:
 
 #include <cfloat>
 #include <stdint.h>
-#include <mutex>
 
 #if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
 #include <cpuid.h>
@@ -48,8 +47,6 @@ namespace SoLoud
 
 namespace
 {
-// Currently unused outside of X86 platforms.
-[[maybe_unused]] std::once_flag once_detect;
 #if !defined(SOLOUD_DISABLE_SIMD)
 size_t REAL_CPU_ALIGNMENT_BYTES{SCALAR_ALIGNMENT_BYTES};
 size_t REAL_CPU_ALIGNMENT_MASK{SCALAR_ALIGNMENT_MASK};
@@ -100,24 +97,18 @@ void initCPUFeatures()
 
 unsigned int detectCPUextensions()
 {
-	static unsigned int detectedExtensions{0};
-
 #if defined(__EMSCRIPTEN__) && defined(SOLOUD_SUPPORT_SSE2)
 	// Emscripten with WASM SIMD: SSE2 intrinsics are compiled to WASM SIMD instructions
-	detectedExtensions = CPUFEATURE_SSE | CPUFEATURE_SSE2;
-	return detectedExtensions;
-#endif
-
-	// Nothing we can do here if we're not running on x86, at the moment.
-#if defined(SOLOUD_IS_X86)
-	std::call_once(once_detect, [](void) -> void {
+	return CPUFEATURE_SSE | CPUFEATURE_SSE2;
+#elif defined(SOLOUD_IS_X86)
+	static const unsigned int detectedExtensions{[]() -> unsigned int {
 		unsigned int res = 0;
 
 #if defined(__GNUC__)
 		unsigned int eax, ebx, ecx, edx;
 
 		if (!__get_cpuid(1, &eax, &ebx, &ecx, &edx))
-			return; // no CPUID support
+			return 0; // no CPUID support
 
 		if (edx & CPUBIT_SSE)
 			res |= CPUFEATURE_SSE;
@@ -144,40 +135,42 @@ unsigned int detectCPUextensions()
 			}
 		}
 #else // must be _MSC_VER
-	int reg[4]{-1, 0, 0, 0};
+		int reg[4]{-1, 0, 0, 0};
 
-	__cpuid(reg, 0);
-	if ((unsigned int)reg[0] == 0)
-		return; // no CPUID support
+		__cpuid(reg, 0);
+		if ((unsigned int)reg[0] == 0)
+			return 0; // no CPUID support
 
-	__cpuid(reg, 1);
-	if ((unsigned int)reg[3] & CPUBIT_SSE)
-		res |= CPUFEATURE_SSE;
-	if ((unsigned int)reg[3] & CPUBIT_SSE2)
-		res |= CPUFEATURE_SSE2;
+		__cpuid(reg, 1);
+		if ((unsigned int)reg[3] & CPUBIT_SSE)
+			res |= CPUFEATURE_SSE;
+		if ((unsigned int)reg[3] & CPUBIT_SSE2)
+			res |= CPUFEATURE_SSE2;
 
-	if (((unsigned int)reg[2] & CPUBIT_OSXSAVE) && ((unsigned int)reg[2] & CPUBIT_AVX))
-	{
-		unsigned long long xcr0 = _xgetbv(0);
-		if ((xcr0 & 0x6) == 0x6)
+		if (((unsigned int)reg[2] & CPUBIT_OSXSAVE) && ((unsigned int)reg[2] & CPUBIT_AVX))
 		{
-			res |= CPUFEATURE_AVX;
-			if ((unsigned int)reg[2] & CPUBIT_FMA)
-				res |= CPUFEATURE_FMA;
+			unsigned long long xcr0 = _xgetbv(0);
+			if ((xcr0 & 0x6) == 0x6)
+			{
+				res |= CPUFEATURE_AVX;
+				if ((unsigned int)reg[2] & CPUBIT_FMA)
+					res |= CPUFEATURE_FMA;
 
-			// check for AVX2 support (CPUID function 7, subfunction 0)
-			__cpuidex(reg, 7, 0);
-			if ((unsigned int)reg[1] & CPUBIT_AVX2)
-				res |= CPUFEATURE_AVX2;
+				// check for AVX2 support (CPUID function 7, subfunction 0)
+				__cpuidex(reg, 7, 0);
+				if ((unsigned int)reg[1] & CPUBIT_AVX2)
+					res |= CPUFEATURE_AVX2;
+			}
 		}
-	}
 
 #endif // defined(__GNUC__)
-		detectedExtensions = res;
-	});
-
-#endif // defined(SOLOUD_IS_X86)
+		return res;
+	}()};
 	return detectedExtensions;
+#else
+	// Nothing we can do here if we're not running on x86, at the moment.
+	return 0;
+#endif
 }
 
 #if defined(SOLOUD_SUPPORT_SSE2) || defined(SOLOUD_IS_X86_64)
