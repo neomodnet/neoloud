@@ -6,6 +6,7 @@
 #include "soloud_bus.h"
 #include "soloud_dcremovalfilter.h"
 #include "soloud_echofilter.h"
+#include "soloud_loudness.h"
 #include "soloud_monotone.h"
 #include "soloud_queue.h"
 #include "soloud_sfxr.h"
@@ -178,9 +179,19 @@ void testLifetimes()
 			CHECK_RES(stream.load(filename));
 			remove(filename);
 			const SoLoud::handle h = soloud.play(stream);
-			soloud.mix(scratch, 1000);
 			soloud.seek(h, 0.5);
 			soloud.mix(scratch, 1000);
+			CHECK(!soloud.isValidVoiceHandle(h));
+
+			// what reads from it until it has ended doesn't wait forever
+			SoLoud::Queue queue;
+			queue.setParamsFromAudioSource(stream);
+			soloud.play(queue);
+			CHECK_RES(queue.play(stream));
+			soloud.mix(scratch, 1000);
+			CHECK(queue.getQueueCount() == 0);
+			float loudness = 0;
+			SoLoud::Loudness::integratedLoudness(stream, loudness);
 		}
 	}
 

@@ -452,9 +452,9 @@ bool WavStreamInstance::hasEnded()
 	if (mOffset >= mParent->mSampleCount)
 		return true;
 
-	// TODO: have we "ended" if we never could even start?
+	// the file couldn't be opened (or decoded) again, so there is nothing to wait for
 	if (!haveCodec())
-		return false;
+		return true;
 
 	// for codecs that have reliable end-of-stream indicators, check those too
 	switch (mParent->mFiletype)
