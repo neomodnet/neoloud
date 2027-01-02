@@ -216,7 +216,7 @@ MPG123Decoder *open(File *aFile)
 #ifdef _DEBUG
 			if (newLength != decoder->totalFrames)
 			{
-				SoLoud::logStdout("SoLoud::MPG123::open: did a full scan and got length %ld (was %ld)\n", newLength, decoder->totalFrames);
+				SoLoud::logStdout("SoLoud::MPG123::open: did a full scan and got length %lld (was %lld)\n", (long long)newLength, (long long)decoder->totalFrames);
 			}
 #endif
 			decoder->totalFrames = newLength;
