@@ -37,6 +37,7 @@ freely, subject to the following restrictions:
 #include "dr_wav.h"
 #include "stb_vorbis.h"
 
+#include "soloud_drlib.h"
 #include "soloud_mpg123.h"
 
 #include "soloud_ffmpeg.h"
@@ -76,9 +77,10 @@ struct PlanarBuffer
 
 // Decodes a whole file into aWav. aReadFrames(frames, buffer) writes interleaved samples in aFileChannels channels, and returns how many frames it
 // got, which are fewer than it was asked for only at the end. aFrames is what the file claims to hold: it may hold less, and if the claim is only
-// an estimate also more, so nothing but aReadFrames decides how much there is.
+// an estimate also more, so nothing but aReadFrames decides how much there is. aOutOfMemory is
+// what the decoder sets if it stopped early because of that.
 template <typename ReadFrames>
-result decodeFile(Wav &aWav, uint64_t aFrames, bool aEstimated, unsigned int aFileChannels, ReadFrames aReadFrames)
+result decodeFile(Wav &aWav, uint64_t aFrames, bool aEstimated, unsigned int aFileChannels, const bool &aOutOfMemory, ReadFrames aReadFrames)
 {
 	float interleaved[SAMPLE_GRANULARITY * MAX_CHANNELS];
 	const size_t interleavedSize = sizeof(interleaved) / sizeof(float);
@@ -111,6 +113,8 @@ result decodeFile(Wav &aWav, uint64_t aFrames, bool aEstimated, unsigned int aFi
 			break;
 	}
 
+	if (aOutOfMemory)
+		return OUT_OF_MEMORY;
 	if (decoded == 0)
 		return FILE_LOAD_FAILED;
 	// the channels have to follow each other without a gap
@@ -177,15 +181,17 @@ Wav::~Wav()
 
 result Wav::loadwav(MemoryFile *aReader)
 {
+	bool outOfMemory = false;
+	const auto callbacks = drlibAllocationCallbacks<drwav_allocation_callbacks>(outOfMemory);
 	drwav decoder;
 
-	if (!drwav_init_memory(&decoder, aReader->getMemPtr(), aReader->length(), nullptr))
+	if (!drwav_init_memory(&decoder, aReader->getMemPtr(), aReader->length(), &callbacks))
 	{
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	mBaseSamplerate = (float)decoder.sampleRate;
-	const result res = decodeFile(*this, decoder.totalPCMFrameCount, false, decoder.channels,
+	const result res = decodeFile(*this, decoder.totalPCMFrameCount, false, decoder.channels, outOfMemory,
 	                              [&](size_t aFrames, float *aBuffer) { return (size_t)drwav_read_pcm_frames_f32(&decoder, aFrames, aBuffer); });
 	drwav_uninit(&decoder);
 
@@ -200,7 +206,7 @@ result Wav::loadogg(MemoryFile *aReader)
 
 	if (nullptr == vorbis)
 	{
-		return FILE_LOAD_FAILED;
+		return e == VORBIS_outofmem ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	stb_vorbis_comment comment = stb_vorbis_get_comment(vorbis);
@@ -233,10 +239,12 @@ result Wav::loadogg(MemoryFile *aReader)
 	stb_vorbis_info info = stb_vorbis_get_info(vorbis);
 
 	mBaseSamplerate = (float)info.sample_rate;
+	const bool outOfMemory = false; // it only allocates when it's opened
 	// stb_vorbis_stream_length_in_samples does not add up to what can be decoded, in some edge cases
-	const result res = decodeFile(*this, stb_vorbis_stream_length_in_samples(vorbis), true, (unsigned int)info.channels, [&](size_t aFrames, float *aBuffer) {
-		return (size_t)stb_vorbis_get_samples_float_interleaved(vorbis, info.channels, aBuffer, (int)aFrames * info.channels);
-	});
+	const result res =
+	    decodeFile(*this, stb_vorbis_stream_length_in_samples(vorbis), true, (unsigned int)info.channels, outOfMemory, [&](size_t aFrames, float *aBuffer) {
+		    return (size_t)stb_vorbis_get_samples_float_interleaved(vorbis, info.channels, aBuffer, (int)aFrames * info.channels);
+	    });
 	stb_vorbis_close(vorbis);
 
 	return res;
@@ -244,10 +252,11 @@ result Wav::loadogg(MemoryFile *aReader)
 
 result Wav::loadmpg123(MemoryFile *aReader)
 {
-	MPG123::MPG123Decoder *decoder = MPG123::open(aReader);
+	bool outOfMemory = false;
+	MPG123::MPG123Decoder *decoder = MPG123::open(aReader, outOfMemory);
 
 	if (!decoder)
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	int channels = MPG123::getChannels(decoder);
 	int sampleRate = MPG123::getSampleRate(decoder);
@@ -260,7 +269,7 @@ result Wav::loadmpg123(MemoryFile *aReader)
 	}
 
 	mBaseSamplerate = (float)sampleRate;
-	const result res = decodeFile(*this, (uint64_t)totalFrames, false, (unsigned int)channels,
+	const result res = decodeFile(*this, (uint64_t)totalFrames, false, (unsigned int)channels, outOfMemory,
 	                              [&](size_t aFrames, float *aBuffer) { return MPG123::readFrames(decoder, aFrames, aBuffer); });
 	MPG123::close(decoder);
 
@@ -269,18 +278,20 @@ result Wav::loadmpg123(MemoryFile *aReader)
 
 result Wav::loaddrmp3(MemoryFile *aReader)
 {
+	bool outOfMemory = false;
+	const auto callbacks = drlibAllocationCallbacks<drmp3_allocation_callbacks>(outOfMemory);
 	drmp3 decoder;
 
-	if (!drmp3_init_memory(&decoder, aReader->getMemPtr(), aReader->length(), nullptr))
+	if (!drmp3_init_memory(&decoder, aReader->getMemPtr(), aReader->length(), &callbacks))
 	{
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	const drmp3_uint64 samples = drmp3_get_pcm_frame_count(&decoder);
 	drmp3_seek_to_pcm_frame(&decoder, 0);
 
 	mBaseSamplerate = (float)decoder.sampleRate;
-	const result res = decodeFile(*this, samples, false, decoder.channels,
+	const result res = decodeFile(*this, samples, false, decoder.channels, outOfMemory,
 	                              [&](size_t aFrames, float *aBuffer) { return (size_t)drmp3_read_pcm_frames_f32(&decoder, aFrames, aBuffer); });
 	drmp3_uninit(&decoder);
 
@@ -289,15 +300,17 @@ result Wav::loaddrmp3(MemoryFile *aReader)
 
 result Wav::loadflac(MemoryFile *aReader)
 {
-	drflac *decoder = drflac_open_memory(aReader->getMemPtr(), aReader->length(), nullptr);
+	bool outOfMemory = false;
+	const auto callbacks = drlibAllocationCallbacks<drflac_allocation_callbacks>(outOfMemory);
+	drflac *decoder = drflac_open_memory(aReader->getMemPtr(), aReader->length(), &callbacks);
 
 	if (!decoder)
 	{
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	mBaseSamplerate = (float)decoder->sampleRate;
-	const result res = decodeFile(*this, decoder->totalPCMFrameCount, false, decoder->channels,
+	const result res = decodeFile(*this, decoder->totalPCMFrameCount, false, decoder->channels, outOfMemory,
 	                              [&](size_t aFrames, float *aBuffer) { return (size_t)drflac_read_pcm_frames_f32(decoder, aFrames, aBuffer); });
 	drflac_close(decoder);
 
@@ -306,10 +319,11 @@ result Wav::loadflac(MemoryFile *aReader)
 
 result Wav::loadffmpeg(MemoryFile *aReader)
 {
+	bool outOfMemory = false;
 	if (!mFFmpegRef)
-		mFFmpegRef = FFmpeg::LibraryRef::acquire();
+		mFFmpegRef = FFmpeg::LibraryRef::acquire(outOfMemory);
 	if (!mFFmpegRef)
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	float *data = nullptr;
 	unsigned int channels = 2, sampleCount = 0;
@@ -319,7 +333,7 @@ result Wav::loadffmpeg(MemoryFile *aReader)
 	if (res != SO_NO_ERROR || sampleCount == 0)
 	{
 		delete[] data;
-		return FILE_LOAD_FAILED;
+		return res == OUT_OF_MEMORY ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	mData = data;
@@ -337,12 +351,10 @@ result Wav::testAndLoadFile(MemoryFile *aReader)
 	mSampleCount = 0;
 	mChannels = 1;
 
-	if (mPreferFFmpeg && loadffmpeg(aReader) == SO_NO_ERROR)
-	{
-		return SO_NO_ERROR;
-	}
-
+	// the next decoder is only tried if the one before couldn't make sense of the file, not if there wasn't enough memory
 	result res = FILE_LOAD_FAILED;
+	if (mPreferFFmpeg && (res = loadffmpeg(aReader)) != FILE_LOAD_FAILED)
+		return res;
 
 	int tag = aReader->read32();
 	if (tag == MAKEDWORD('O', 'g', 'g', 'S'))
@@ -357,25 +369,18 @@ result Wav::testAndLoadFile(MemoryFile *aReader)
 	{
 		res = loadflac(aReader);
 	}
+	if (res != FILE_LOAD_FAILED)
+		return res;
 
-	if (res != SO_NO_ERROR)
-	{
-		// the MP3 decoders skip anything until something looks like a frame, so they "open" Ogg and FLAC files as noise
-		const bool tryMp3 = tag != MAKEDWORD('O', 'g', 'g', 'S') && tag != MAKEDWORD('f', 'L', 'a', 'C');
-		aReader->seek(0);
-		if (tryMp3 && loadmpg123(aReader) == SO_NO_ERROR)
-		{
-			res = SO_NO_ERROR;
-		}
-		else if (tryMp3 && loaddrmp3(aReader) == SO_NO_ERROR)
-		{
-			res = SO_NO_ERROR;
-		}
-		else if (!mPreferFFmpeg && loadffmpeg(aReader) == SO_NO_ERROR)
-		{
-			res = SO_NO_ERROR;
-		}
-	}
+	// the MP3 decoders skip anything until something looks like a frame, so they "open" Ogg and FLAC files as noise
+	const bool tryMp3 = tag != MAKEDWORD('O', 'g', 'g', 'S') && tag != MAKEDWORD('f', 'L', 'a', 'C');
+	aReader->seek(0);
+	if (tryMp3 && (res = loadmpg123(aReader)) != FILE_LOAD_FAILED)
+		return res;
+	if (tryMp3 && (res = loaddrmp3(aReader)) != FILE_LOAD_FAILED)
+		return res;
+	if (!mPreferFFmpeg)
+		res = loadffmpeg(aReader);
 	return res;
 }
 
@@ -398,7 +403,9 @@ result Wav::loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy,
 	stop();
 
 	MemoryFile dr;
-	dr.openMem(aMem, aLength, aCopy, aTakeOwnership);
+	result res = dr.openMem(aMem, aLength, aCopy, aTakeOwnership);
+	if (res != SO_NO_ERROR)
+		return res;
 	return testAndLoadFile(&dr);
 }
 
@@ -420,7 +427,7 @@ result Wav::loadFile(File *aFile)
 
 AudioSourceInstance *Wav::createInstance()
 {
-	return new WavInstance(this);
+	return new (std::nothrow) WavInstance(this);
 }
 
 double Wav::getLength()
@@ -434,9 +441,12 @@ result Wav::loadRawWave8(const unsigned char *aMem, unsigned int aLength, float 
 {
 	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1 || aChannels > MAX_CHANNELS)
 		return INVALID_PARAMETER;
+	float *data = new (std::nothrow) float[aLength];
+	if (!data)
+		return OUT_OF_MEMORY;
 	stop();
 	delete[] mData;
-	mData = new float[aLength];
+	mData = data;
 	mSampleCount = aLength / aChannels;
 	mChannels = aChannels;
 	mBaseSamplerate = aSamplerate;
@@ -450,9 +460,12 @@ result Wav::loadRawWave16(const short *aMem, unsigned int aLength, float aSample
 {
 	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1 || aChannels > MAX_CHANNELS)
 		return INVALID_PARAMETER;
+	float *data = new (std::nothrow) float[aLength];
+	if (!data)
+		return OUT_OF_MEMORY;
 	stop();
 	delete[] mData;
-	mData = new float[aLength];
+	mData = data;
 	mSampleCount = aLength / aChannels;
 	mChannels = aChannels;
 	mBaseSamplerate = aSamplerate;
@@ -466,17 +479,17 @@ result Wav::loadRawWave(float *aMem, unsigned int aLength, float aSamplerate, un
 {
 	if (aMem == nullptr || aLength == 0 || aSamplerate <= 0 || aChannels < 1 || aChannels > MAX_CHANNELS)
 		return INVALID_PARAMETER;
-	stop();
-	delete[] mData;
+	float *data = aMem;
 	if (aCopy == true || aTakeOwndership == false)
 	{
-		mData = new float[aLength];
-		memcpy(mData, aMem, sizeof(float) * aLength);
+		data = new (std::nothrow) float[aLength];
+		if (!data)
+			return OUT_OF_MEMORY;
+		memcpy(data, aMem, sizeof(float) * aLength);
 	}
-	else
-	{
-		mData = aMem;
-	}
+	stop();
+	delete[] mData;
+	mData = data;
 	mSampleCount = aLength / aChannels;
 	mChannels = aChannels;
 	mBaseSamplerate = aSamplerate;

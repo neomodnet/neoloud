@@ -41,6 +41,7 @@ freely, subject to the following restrictions:
 #include <string.h>
 
 #include <cmath>
+#include <new>
 
 namespace SoLoud
 {
@@ -76,7 +77,8 @@ FFTFilterInstance::FFTFilterInstance(FFTFilter *aParent)
 {
 	init();
 	mParent = aParent;
-	initParams(1);
+	if (initParams(1) != SO_NO_ERROR)
+		return;
 }
 
 void FFTFilterInstance::filterChannel(float *aBuffer, unsigned int aSamples, float aSamplerate, double aTime, unsigned int aChannel, unsigned int aChannels)
@@ -90,15 +92,16 @@ void FFTFilterInstance::filterChannel(float *aBuffer, unsigned int aSamples, flo
 	// Could allocate max_channels but that would potentially waste a lot of memory.
 	if (mInputBuffer == nullptr)
 	{
-		mInputBuffer = new float[STFT_WINDOW_TWICE * aChannels];
-		mMixBuffer = new float[STFT_WINDOW_TWICE * aChannels];
-		mTemp = new float[STFT_WINDOW_SIZE];
-		mLastPhase = new float[STFT_WINDOW_SIZE * aChannels];
-		mSumPhase = new float[STFT_WINDOW_SIZE * aChannels];
-		memset(mInputBuffer, 0, sizeof(float) * STFT_WINDOW_TWICE * aChannels);
-		memset(mMixBuffer, 0, sizeof(float) * STFT_WINDOW_TWICE * aChannels);
-		memset(mLastPhase, 0, sizeof(float) * STFT_WINDOW_SIZE * aChannels);
-		memset(mSumPhase, 0, sizeof(float) * STFT_WINDOW_SIZE * aChannels);
+		const size_t windowSize = (size_t)STFT_WINDOW_SIZE * aChannels;
+		const size_t twiceSize = (size_t)STFT_WINDOW_TWICE * aChannels;
+		// all of them share the input buffer's allocation
+		mInputBuffer = new (std::nothrow) float[2 * twiceSize + 2 * windowSize + STFT_WINDOW_SIZE]();
+		if (!mInputBuffer)
+			return;
+		mMixBuffer = mInputBuffer + twiceSize;
+		mLastPhase = mMixBuffer + twiceSize;
+		mSumPhase = mLastPhase + windowSize;
+		mTemp = mSumPhase + windowSize;
 	}
 
 	int i;
@@ -271,17 +274,13 @@ void FFTFilterInstance::fftFilterChannel(float *aFFTBuffer, unsigned int aSample
 
 FFTFilterInstance::~FFTFilterInstance()
 {
-	delete[] mTemp;
 	delete[] mInputBuffer;
-	delete[] mMixBuffer;
-	delete[] mLastPhase;
-	delete[] mSumPhase;
 }
 
 FFTFilter::FFTFilter() {}
 
 FilterInstance *FFTFilter::createInstance()
 {
-	return new FFTFilterInstance(this);
+	return new (std::nothrow) FFTFilterInstance(this);
 }
 } // namespace SoLoud

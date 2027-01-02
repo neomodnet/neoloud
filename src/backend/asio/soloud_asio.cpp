@@ -43,6 +43,7 @@ result asio_enumerate_devices(Soloud * /*aSoloud*/)
 #else
 
 #include "soloud_ll_mixing.h"
+#include "soloud_vector.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -64,7 +65,7 @@ result asio_enumerate_devices(Soloud * /*aSoloud*/)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <vector>
+#include <new>
 
 namespace SoLoud
 {
@@ -104,7 +105,8 @@ struct AsioData
 	unsigned int requestedChannels{0};
 
 	// negotiated stream configuration
-	std::vector<ASIOBufferInfo> bufferInfos; // output channels only
+	std::array<ASIOBufferInfo, MAX_CHANNELS> bufferInfos{}; // the first numChannels are in use, output channels only
+	bool buffersCreated{false};
 	ASIOCallbacks callbacks{};
 	long bufferSize{0}; // frames
 	long numChannels{0};
@@ -115,8 +117,9 @@ struct AsioData
 	bool outputReadySupported{false};
 	std::atomic<bool> running{false}; // set around start()/stop(), checked by the buffer switch callback
 	bool comInitialized{false};
-	DWORD threadId{0};                                // the thread that loaded the driver, the only one that may call into it
-	std::array<std::vector<void *>, 2> outputBuffers; // the driver's per-channel buffers, one list per half of its double buffer, as mixPlanar() takes them
+	DWORD threadId{0}; // the thread that loaded the driver, the only one that may call into it
+	std::array<std::array<void *, MAX_CHANNELS>, 2>
+	    outputBuffers{}; // the driver's per-channel buffers, one list per half of its double buffer, as mixPlanar() takes them
 
 	std::atomic<bool> deviceLost{false};
 	std::atomic<unsigned int> overloads{0};
@@ -174,11 +177,11 @@ bool read_registry_string(HKEY aKey, const wchar_t *aSubKey, const wchar_t *aVal
 }
 
 // lists the installed drivers from the registry without loading any of them
-void enumerate_drivers(std::vector<AsioDriverEntry> &aDrivers)
+result enumerate_drivers(Vector<AsioDriverEntry> &aDrivers)
 {
 	HKEY asioKey = nullptr;
 	if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ASIO_REGISTRY_PATH, 0, KEY_READ, &asioKey) != ERROR_SUCCESS)
-		return;
+		return SO_NO_ERROR;
 
 	for (DWORD index = 0;; index++)
 	{
@@ -208,26 +211,33 @@ void enumerate_drivers(std::vector<AsioDriverEntry> &aDrivers)
 		entry.info.isDefault = false;
 		entry.info.isExclusive = true;
 		entry.info.nativeDeviceInfo = nullptr;
-		aDrivers.push_back(entry);
+		if (!aDrivers.push_back(entry))
+		{
+			RegCloseKey(asioKey);
+			return OUT_OF_MEMORY;
+		}
 	}
 
 	RegCloseKey(asioKey);
+	return SO_NO_ERROR;
 }
 
 // resolves an identifier from enumerate_drivers to its driver, NULL or empty picks the first installed one
-bool find_driver(const char *aIdentifier, AsioDriverEntry &aEntry)
+result find_driver(const char *aIdentifier, AsioDriverEntry &aEntry)
 {
-	std::vector<AsioDriverEntry> drivers;
-	enumerate_drivers(drivers);
+	Vector<AsioDriverEntry> drivers;
+	result res = enumerate_drivers(drivers);
+	if (res != SO_NO_ERROR)
+		return res;
 	for (const AsioDriverEntry &entry : drivers)
 	{
 		if (!aIdentifier || !*aIdentifier || strcmp(entry.info.identifier.data(), aIdentifier) == 0)
 		{
 			aEntry = entry;
-			return true;
+			return SO_NO_ERROR;
 		}
 	}
-	return false;
+	return INVALID_PARAMETER;
 }
 
 BOOL CALLBACK find_main_window_proc(HWND aWindow, LPARAM aParam)
@@ -317,14 +327,14 @@ void asio_buffer_switch(long aBufferIndex, ASIOBool /*aDirectProcess*/)
 	if (!data || !data->running.load(std::memory_order_acquire))
 		return;
 
-	const std::vector<void *> &buffers = data->outputBuffers[aBufferIndex];
-	data->soloud->mixPlanar(buffers.data(), static_cast<unsigned int>(data->bufferSize), data->format);
+	void *const *buffers = data->outputBuffers[aBufferIndex].data();
+	data->soloud->mixPlanar(buffers, static_cast<unsigned int>(data->bufferSize), data->format);
 	if (data->sampleShift != 0)
 	{
 		// 32-bit containers with fewer significant bits, the mixer fills the full range
-		for (void *buffer : buffers)
+		for (long channel = 0; channel < data->numChannels; channel++)
 		{
-			int *samples = static_cast<int *>(buffer);
+			int *samples = static_cast<int *>(buffers[channel]);
 			for (long i = 0; i < data->bufferSize; i++)
 				samples[i] >>= data->sampleShift;
 		}
@@ -417,12 +427,10 @@ void close_driver(AsioData *data)
 		return;
 
 	stop_driver(data);
-	if (!data->bufferInfos.empty())
+	if (data->buffersCreated)
 	{
 		data->driver->disposeBuffers();
-		data->bufferInfos.clear();
-		for (std::vector<void *> &half : data->outputBuffers)
-			half.clear();
+		data->buffersCreated = false;
 	}
 	data->driver->Release();
 	data->driver = nullptr;
@@ -431,8 +439,8 @@ void close_driver(AsioData *data)
 result start_driver(AsioData *data)
 {
 	// whatever was left in the buffers from before a stop would otherwise play for one period
-	for (const ASIOBufferInfo &info : data->bufferInfos)
-		for (void *half : info.buffers)
+	for (long channel = 0; channel < data->numChannels; channel++)
+		for (void *half : data->bufferInfos[channel].buffers)
 			memset(half, 0, static_cast<size_t>(data->bufferSize) * data->bytesPerSample);
 
 	data->running.store(true, std::memory_order_release);
@@ -541,9 +549,9 @@ result open_driver(AsioData *data, const AsioDriverEntry &aEntry)
 	data->callbacks.asioMessage = asio_message;
 	data->callbacks.bufferSwitchTimeInfo = asio_buffer_switch_time_info;
 
-	data->bufferInfos.assign(static_cast<size_t>(data->numChannels), ASIOBufferInfo{});
 	for (long channel = 0; channel < data->numChannels; channel++)
 	{
+		data->bufferInfos[channel] = {};
 		data->bufferInfos[channel].isInput = ASIOFalse;
 		data->bufferInfos[channel].channelNum = channel;
 	}
@@ -557,18 +565,18 @@ result open_driver(AsioData *data, const AsioDriverEntry &aEntry)
 	}
 	if (err != ASE_OK)
 	{
-		data->bufferInfos.clear();
 		if (data->logLevel >= LOG_ERROR)
 			SoLoud::logStdout("[ASIO ERROR] Driver '%s' failed to create buffers (%ld)\n", name, static_cast<long>(err));
 		close_driver(data);
 		return UNKNOWN_ERROR;
 	}
 
+	data->buffersCreated = true;
+
 	// drivers that support it wait for outputReady() after each buffer switch instead of adding a period of latency
 	data->outputReadySupported = (driver->outputReady() == ASE_OK);
 	for (size_t half = 0; half < data->outputBuffers.size(); half++)
 	{
-		data->outputBuffers[half].resize(static_cast<size_t>(data->numChannels));
 		for (long channel = 0; channel < data->numChannels; channel++)
 			data->outputBuffers[half][channel] = data->bufferInfos[channel].buffers[half];
 	}
@@ -639,8 +647,9 @@ result asio_set_device(Soloud *aSoloud, const char *aDeviceIdentifier)
 		return INVALID_PARAMETER;
 
 	AsioDriverEntry entry{};
-	if (!find_driver(aDeviceIdentifier, entry))
-		return INVALID_PARAMETER;
+	result res = find_driver(aDeviceIdentifier, entry);
+	if (res != SO_NO_ERROR)
+		return res;
 
 	// already playing on that driver (a lost device is reopened instead, that's the recovery path)
 	if (data->driver && !data->deviceLost.load() && strcmp(entry.info.identifier.data(), data->currentDevice.identifier.data()) == 0)
@@ -654,7 +663,7 @@ result asio_set_device(Soloud *aSoloud, const char *aDeviceIdentifier)
 	const bool paused = !data->running.load() && !data->deviceLost.load();
 
 	close_driver(data);
-	result res = open_driver(data, entry);
+	res = open_driver(data, entry);
 	if (res != SO_NO_ERROR)
 	{
 		// the previous device is gone at this point, the application has to pick another one
@@ -664,8 +673,15 @@ result asio_set_device(Soloud *aSoloud, const char *aDeviceIdentifier)
 
 	if (data->sampleRate != oldSampleRate || data->bufferSize != oldBufferSize || data->numChannels != oldChannels)
 	{
-		aSoloud->postinit_internal(static_cast<unsigned int>(data->sampleRate), static_cast<unsigned int>(data->bufferSize),
-		                           static_cast<unsigned int>(data->numChannels));
+		res = aSoloud->postinit_internal(static_cast<unsigned int>(data->sampleRate), static_cast<unsigned int>(data->bufferSize),
+		                                 static_cast<unsigned int>(data->numChannels));
+		if (res != SO_NO_ERROR)
+		{
+			close_driver(data);
+			data->sampleRate = 0; // the engine isn't configured for it
+			data->deviceLost.store(true);
+			return res;
+		}
 	}
 
 	return paused ? SO_NO_ERROR : start_driver(data);
@@ -725,10 +741,14 @@ bool asio_is_device_lost(Soloud *aSoloud)
 
 result asio_enumerate_devices(Soloud *aSoloud)
 {
-	std::vector<AsioDriverEntry> drivers;
-	enumerate_drivers(drivers);
+	Vector<AsioDriverEntry> drivers;
+	result res = enumerate_drivers(drivers);
+	if (res != SO_NO_ERROR)
+		return res;
 
-	aSoloud->mDeviceList = new DeviceInfo[drivers.size()];
+	aSoloud->mDeviceList = new (std::nothrow) DeviceInfo[drivers.size()];
+	if (!aSoloud->mDeviceList)
+		return OUT_OF_MEMORY;
 	aSoloud->mDeviceCount = static_cast<unsigned int>(drivers.size());
 	for (size_t i = 0; i < drivers.size(); i++)
 		aSoloud->mDeviceList[i] = drivers[i].info;
@@ -738,7 +758,9 @@ result asio_enumerate_devices(Soloud *aSoloud)
 
 result asio_init(Soloud *aSoloud, unsigned int /*aFlags*/, unsigned int aSamplerate, unsigned int aBufferSize, unsigned int aChannels, const char *aDeviceIdentifier)
 {
-	AsioData *data = new AsioData();
+	AsioData *data = new (std::nothrow) AsioData();
+	if (!data)
+		return OUT_OF_MEMORY;
 	data->logLevel = parse_log_level_from_env();
 
 	AsioData *expected = nullptr;
@@ -766,7 +788,13 @@ result asio_init(Soloud *aSoloud, unsigned int /*aFlags*/, unsigned int aSampler
 		SoLoud::logStdout("[ASIO WARNING] Calling thread already uses multithreaded COM, drivers may misbehave\n");
 
 	AsioDriverEntry entry{};
-	if (!find_driver(aDeviceIdentifier, entry))
+	result res = find_driver(aDeviceIdentifier, entry);
+	if (res == OUT_OF_MEMORY)
+	{
+		asio_deinit(aSoloud);
+		return res;
+	}
+	if (res != SO_NO_ERROR)
 	{
 		if (data->logLevel >= LOG_ERROR)
 			SoLoud::logStdout(aDeviceIdentifier && *aDeviceIdentifier ? "[ASIO ERROR] No driver matches '%s'\n" : "[ASIO ERROR] No drivers installed\n",
@@ -775,15 +803,20 @@ result asio_init(Soloud *aSoloud, unsigned int /*aFlags*/, unsigned int aSampler
 		return aDeviceIdentifier && *aDeviceIdentifier ? INVALID_PARAMETER : UNKNOWN_ERROR;
 	}
 
-	result res = open_driver(data, entry);
+	res = open_driver(data, entry);
 	if (res != SO_NO_ERROR)
 	{
 		asio_deinit(aSoloud);
 		return res;
 	}
 
-	aSoloud->postinit_internal(static_cast<unsigned int>(data->sampleRate), static_cast<unsigned int>(data->bufferSize),
-	                           static_cast<unsigned int>(data->numChannels));
+	res = aSoloud->postinit_internal(static_cast<unsigned int>(data->sampleRate), static_cast<unsigned int>(data->bufferSize),
+	                                 static_cast<unsigned int>(data->numChannels));
+	if (res != SO_NO_ERROR)
+	{
+		asio_deinit(aSoloud);
+		return res;
+	}
 
 	res = start_driver(data);
 	if (res != SO_NO_ERROR)

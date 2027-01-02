@@ -35,6 +35,7 @@ freely, subject to the following restrictions:
 #include <algorithm>
 #include <climits>
 #include <cmath> // sin
+#include <new>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,7 +64,7 @@ Soloud::Soloud()
 	mMixer = &Mixer::get();
 	// This is just to avoid FFmpeg load/unload churn while a Soloud instance is still alive,
 	// but it doesn't load it immediately.
-	mFFmpegRef = std::make_unique<FFmpeg::LibraryRef>();
+	mFFmpegRef.reset(new (std::nothrow) FFmpeg::LibraryRef());
 
 	mResampler = SOLOUD_DEFAULT_RESAMPLER;
 	mInsideAudioThreadMutex = false;
@@ -191,6 +192,8 @@ result Soloud::init(unsigned int aFlags, unsigned int aBackend, unsigned int aSa
 	deinit();
 
 	mAudioThreadMutex = Thread::createMutex();
+	if (!mAudioThreadMutex)
+		return OUT_OF_MEMORY;
 
 	mBackendID = 0;
 	mBackendString = nullptr;
@@ -248,6 +251,12 @@ result Soloud::init(unsigned int aFlags, unsigned int aBackend, unsigned int aSa
 	}
 #endif
 
+	// not a reason to go on without sound
+	if (failed == OUT_OF_MEMORY)
+	{
+		deinit();
+		return OUT_OF_MEMORY;
+	}
 	if (failed != 0 && aBackend != Soloud::AUTO)
 		return failed;
 
@@ -265,8 +274,11 @@ result Soloud::init(unsigned int aFlags, unsigned int aBackend, unsigned int aSa
 			mBackendID = Soloud::NOSOUND;
 		}
 
-		if (ret != 0 && aBackend != Soloud::AUTO)
+		if (ret == OUT_OF_MEMORY || (ret != 0 && aBackend != Soloud::AUTO))
+		{
+			deinit();
 			return ret;
+		}
 	}
 
 	if (!inited && (aBackend == Soloud::NULLDRIVER))
@@ -284,7 +296,10 @@ result Soloud::init(unsigned int aFlags, unsigned int aBackend, unsigned int aSa
 		}
 
 		if (ret != 0)
+		{
+			deinit();
 			return ret;
+		}
 	}
 
 	if (!inited && aBackend != Soloud::AUTO)
@@ -332,23 +347,27 @@ result Soloud::openDeviceControlPanel()
 // also called by backends when a device switch changes the stream configuration, so only the stream configuration (and the speaker layout that
 // follows from the channel count) is set here, not the state the application controls. no callback runs at this point (the device is stopped, or
 // not started yet), so the lock only waits out engine calls from other threads, never the audio thread
-void Soloud::postinit_internal(unsigned int aSamplerate, unsigned int aBufferSize, unsigned int aChannels)
+result Soloud::postinit_internal(unsigned int aSamplerate, unsigned int aBufferSize, unsigned int aChannels)
 {
+	unsigned int scratchSize = (aBufferSize + CPU_ALIGNMENT_MASK()) & ~CPU_ALIGNMENT_MASK();
+	if (scratchSize < SAMPLE_GRANULARITY * 4) // 4096
+		scratchSize = SAMPLE_GRANULARITY * 4;
+
 	lockAudioMutex_internal();
+	// mix() never mixes more than mScratchSize samples at once, and mixBus_internal mixes one voice at a time (see VoiceScratch).
+	// also, keep old buffers if they're big enough for the new configuration to avoid unnecessary reallocation
+	if ((mScratch.mFloats < VoiceScratch::size(scratchSize, aChannels) && mScratch.init(VoiceScratch::size(scratchSize, aChannels)) != SO_NO_ERROR) ||
+	    (mOutputScratch.mFloats < scratchSize * MAX_CHANNELS && mOutputScratch.init(scratchSize * MAX_CHANNELS) != SO_NO_ERROR))
+	{
+		unlockAudioMutex_internal();
+		return OUT_OF_MEMORY;
+	}
+
 	bool channelsChanged = (aChannels != mChannels);
 	mChannels = aChannels;
 	mSamplerate = aSamplerate;
 	mBufferSize = aBufferSize;
-	mScratchSize = (aBufferSize + CPU_ALIGNMENT_MASK()) & ~CPU_ALIGNMENT_MASK();
-	if (mScratchSize < SAMPLE_GRANULARITY * 4) // 4096
-		mScratchSize = SAMPLE_GRANULARITY * 4;
-
-	// mix() never mixes more than mScratchSize samples at once, and mixBus_internal mixes one voice at a time (see VoiceScratch).
-	// also, keep old buffers if they're big enough for the new configuration to avoid unnecessary reallocation
-	if (mScratch.mFloats < VoiceScratch::size(mScratchSize, mChannels))
-		mScratch.init(VoiceScratch::size(mScratchSize, mChannels));
-	if (mOutputScratch.mFloats < mScratchSize * MAX_CHANNELS)
-		mOutputScratch.init(mScratchSize * MAX_CHANNELS);
+	mScratchSize = scratchSize;
 
 	// the layout is the default one for the channel count, so the positions the application set stay while the count doesn't change
 	if (channelsChanged)
@@ -446,6 +465,7 @@ void Soloud::postinit_internal(unsigned int aSamplerate, unsigned int aBufferSiz
 		}
 	}
 	unlockAudioMutex_internal();
+	return SO_NO_ERROR;
 }
 
 const char *Soloud::getErrorString(result aErrorCode) const

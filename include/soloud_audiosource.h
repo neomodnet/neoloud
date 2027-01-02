@@ -135,8 +135,10 @@ public:
 	unsigned int mBusHandle;
 	// Filter pointer
 	std::array<FilterInstance *, FILTERS_PER_STREAM> mFilter;
-	// Initialize instance. Mostly internal use.
-	void init(AudioSource &aSource, int aPlayIndex);
+	// Set by constructors that couldn't allocate what the instance needs to play. It is deleted without being used then, and playing it fails.
+	bool mOutOfMemory;
+	// Initialize instance. Mostly internal use. Returns OUT_OF_MEMORY if it can't be played, see mOutOfMemory.
+	[[nodiscard]] result init(AudioSource &aSource, int aPlayIndex);
 	// Number of samples to delay streaming
 	unsigned int mDelaySamples;
 	// When looping, start playing from this time
@@ -312,10 +314,10 @@ public:
 
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	virtual void setFilter(unsigned int aFilterId, Filter *aFilter);
+	virtual result setFilter(unsigned int aFilterId, Filter *aFilter);
 	// DTor
 	virtual ~AudioSource();
-	// Create instance from the audio source. Called from within Soloud class.
+	// Create instance from the audio source. Called from within Soloud class. Returns NULL if there isn't enough memory.
 	virtual AudioSourceInstance *createInstance() = 0;
 	// Stop all voices which are playing this audio source
 	void stop();

@@ -28,6 +28,7 @@ freely, subject to the following restrictions:
 #include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
+#include <new>
 
 extern "C"
 {
@@ -43,7 +44,10 @@ OpenmptInstance::OpenmptInstance(Openmpt *aParent)
 {
 	mParent = aParent;
 	mModfile = openmpt_module_create_from_memory((const void *)mParent->mData, mParent->mDataLen, nullptr, nullptr, nullptr);
-	openmpt_module_set_repeat_count(mModfile, -1);
+	if (mModfile)
+		openmpt_module_set_repeat_count(mModfile, -1);
+	else if (mParent->mData)
+		mOutOfMemory = true; // it could be created when the parent loaded it
 	mPlaying = mModfile != nullptr;
 }
 
@@ -108,7 +112,12 @@ result Openmpt::loadFile(File *aFile)
 	delete[] mData;
 
 	mDataLen = aFile->length();
-	mData = new char[mDataLen];
+	mData = new (std::nothrow) char[mDataLen];
+	if (!mData)
+	{
+		mDataLen = 0;
+		return OUT_OF_MEMORY;
+	}
 	aFile->read((unsigned char *)mData, mDataLen);
 
 	void *mpf = openmpt_module_create_from_memory((const void *)mData, mDataLen, nullptr, nullptr, nullptr);
@@ -139,7 +148,7 @@ Openmpt::~Openmpt()
 
 AudioSourceInstance *Openmpt::createInstance()
 {
-	return new OpenmptInstance(this);
+	return new (std::nothrow) OpenmptInstance(this);
 }
 
 }; // namespace SoLoud

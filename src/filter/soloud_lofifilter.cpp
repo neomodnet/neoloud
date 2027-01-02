@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 #include "soloud_error.h"
 
 #include <cmath>
+#include <new>
 
 namespace SoLoud
 {
@@ -33,7 +34,8 @@ namespace SoLoud
 LofiFilterInstance::LofiFilterInstance(LofiFilter *aParent)
 {
 	mParent = aParent;
-	initParams(3);
+	if (initParams(3) != SO_NO_ERROR)
+		return;
 	mParam[SAMPLERATE] = aParent->mSampleRate;
 	mParam[BITDEPTH] = aParent->mBitdepth;
 	mChannelData[0].mSample = 0;
@@ -126,6 +128,6 @@ float LofiFilter::getParamMin(unsigned int aParamIndex)
 
 LofiFilterInstance *LofiFilter::createInstance()
 {
-	return new LofiFilterInstance(this);
+	return new (std::nothrow) LofiFilterInstance(this);
 }
 } // namespace SoLoud

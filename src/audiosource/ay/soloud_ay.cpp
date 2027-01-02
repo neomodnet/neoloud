@@ -30,6 +30,8 @@ freely, subject to the following restrictions:
 
 #include "zx7decompress.h"
 
+#include <new>
+
 namespace SoLoud
 {
 
@@ -37,7 +39,8 @@ AyInstance::AyInstance(Ay *aParent)
 {
 	mPos = 0;
 	mParent = aParent;
-	mChip = new ChipPlayer(this);
+	mChip = new (std::nothrow) ChipPlayer(this);
+	mOutOfMemory = !mChip || !mChip->buffer.buffer;
 }
 
 unsigned int AyInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
@@ -149,7 +152,12 @@ result Ay::loadFile(File *aFile)
 	if (flags & 64)
 		mYm = true;
 	delete[] mOps;
-	mOps = new unsigned short[mLength];
+	mOps = new (std::nothrow) unsigned short[mLength];
+	if (!mOps)
+	{
+		mLength = 0;
+		return OUT_OF_MEMORY;
+	}
 	aFile->seek(dataofs);
 	if (flags & 1)
 	{
@@ -160,7 +168,14 @@ result Ay::loadFile(File *aFile)
 	{
 		// compressed
 		int len = aFile->length() - dataofs;
-		unsigned char *buf = new unsigned char[len];
+		unsigned char *buf = new (std::nothrow) unsigned char[len];
+		if (!buf)
+		{
+			delete[] mOps;
+			mOps = nullptr;
+			mLength = 0;
+			return OUT_OF_MEMORY;
+		}
 		aFile->read(buf, len);
 		int bufofs = 0;
 		for (int i = 0; i < kchunks; i++)
@@ -174,7 +189,7 @@ result Ay::loadFile(File *aFile)
 
 AudioSourceInstance *Ay::createInstance()
 {
-	return new AyInstance(this);
+	return new (std::nothrow) AyInstance(this);
 }
 
 }; // namespace SoLoud

@@ -27,10 +27,10 @@ freely, subject to the following restrictions:
 #include "soloud_error.h"
 #include "soloud_loudness.h"
 #include "soloud_loudness_internal.h"
+#include "soloud_vector.h"
 
 #include <cmath>
 #include <memory>
-#include <vector>
 
 namespace SoLoud::Loudness
 {
@@ -156,10 +156,9 @@ result integratedLoudness(AudioSource &aSource, float &aLoudness)
 {
 	std::unique_ptr<AudioSourceInstance> instance{aSource.createInstance()};
 
-	if (!instance)
-		return INVALID_PARAMETER;
+	if (!instance || instance->init(aSource, 0) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 
-	instance->init(aSource, 0);
 	instance->mFlags &= ~AudioSourceInstance::LOOPING;
 
 	unsigned int channels = instance->mChannels;
@@ -205,7 +204,7 @@ result integratedLoudness(AudioSource &aSource, float &aLoudness)
 	unsigned int totalSamples = 0;
 
 	// Per-block per-channel mean square for gating. Flat layout: [block * channels + ch]
-	std::vector<float> blockMeanSq;
+	Vector<float> blockMeanSq;
 
 	// Read audio in SAMPLE_GRANULARITY chunks
 	float buffer[SAMPLE_GRANULARITY * MAX_CHANNELS];
@@ -262,7 +261,8 @@ result integratedLoudness(AudioSource &aSource, float &aLoudness)
 						double sum = 0.0;
 						for (unsigned int s = 0; s < STEPS_PER_BLOCK; s++)
 							sum += stepSums[s][ch];
-						blockMeanSq.push_back((float)(sum / blockSize));
+						if (!blockMeanSq.push_back((float)(sum / blockSize)))
+							return OUT_OF_MEMORY;
 					}
 				}
 			}
@@ -283,7 +283,8 @@ result integratedLoudness(AudioSource &aSource, float &aLoudness)
 			double sum = stepSumSq[ch];
 			for (unsigned int s = 0; s < completedSteps && s < STEPS_PER_BLOCK; s++)
 				sum += stepSums[s][ch];
-			blockMeanSq.push_back((float)(sum / totalSamples));
+			if (!blockMeanSq.push_back((float)(sum / totalSamples)))
+				return OUT_OF_MEMORY;
 		}
 		numBlocks = 1;
 	}
@@ -295,7 +296,9 @@ result integratedLoudness(AudioSource &aSource, float &aLoudness)
 	}
 
 	// Compute per-block loudness and apply absolute gate
-	std::vector<double> blockLoudness(numBlocks);
+	Vector<double> blockLoudness;
+	if (!blockLoudness.resize(numBlocks))
+		return OUT_OF_MEMORY;
 
 	// Pass 1: absolute gate
 	unsigned int countAbove = 0;

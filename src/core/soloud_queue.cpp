@@ -25,6 +25,8 @@ freely, subject to the following restrictions:
 #include "soloud_queue.h"
 #include "soloud.h"
 
+#include <new>
+
 namespace SoLoud
 {
 QueueInstance::QueueInstance(Queue *aParent)
@@ -89,7 +91,7 @@ QueueInstance *Queue::createInstance()
 		stop();
 		mInstance = nullptr;
 	}
-	mInstance = new QueueInstance(this);
+	mInstance = new (std::nothrow) QueueInstance(this);
 	return mInstance;
 }
 
@@ -135,7 +137,11 @@ result Queue::play(AudioSource &aSound)
 	{
 		return OUT_OF_MEMORY;
 	}
-	instance->init(aSound, 0);
+	if (instance->init(aSound, 0) != SO_NO_ERROR)
+	{
+		delete instance;
+		return OUT_OF_MEMORY;
+	}
 	instance->mAudioSourceID = aSound.mAudioSourceID;
 
 	mSoloud->lockAudioMutex_internal();

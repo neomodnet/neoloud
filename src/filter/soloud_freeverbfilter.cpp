@@ -25,6 +25,8 @@ freely, subject to the following restrictions:
 #include "soloud_freeverbfilter.h"
 #include "soloud_error.h"
 
+#include <new>
+
 namespace SoLoud
 {
 namespace FreeverbImpl
@@ -460,11 +462,13 @@ void Revmodel::setmode(float aValue)
 
 FreeverbFilterInstance::FreeverbFilterInstance(FreeverbFilter *aParent)
 {
-	initParams(5);
-
 	mParent = aParent;
 
-	mModel = new FreeverbImpl::Revmodel();
+	mModel = new (std::nothrow) FreeverbImpl::Revmodel();
+	if (!mModel)
+		mOutOfMemory = true;
+	if (initParams(5) != SO_NO_ERROR)
+		return;
 
 	mParam[FREEZE] = aParent->mMode;
 	mParam[ROOMSIZE] = aParent->mRoomSize;
@@ -554,6 +558,6 @@ FreeverbFilter::~FreeverbFilter() {}
 
 FreeverbFilterInstance *FreeverbFilter::createInstance()
 {
-	return new FreeverbFilterInstance(this);
+	return new (std::nothrow) FreeverbFilterInstance(this);
 }
 } // namespace SoLoud

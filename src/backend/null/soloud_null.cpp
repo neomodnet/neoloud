@@ -35,7 +35,8 @@ result null_init(Soloud *aSoloud, unsigned int /*aFlags*/, unsigned int aSampler
 	aSoloud->mBackendData = nullptr;
 	aSoloud->mBackendCleanupFunc = nullCleanup;
 
-	aSoloud->postinit_internal(aSamplerate, aBuffer, aChannels);
+	if (aSoloud->postinit_internal(aSamplerate, aBuffer, aChannels) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	aSoloud->mBackendString = "null driver";
 	return SO_NO_ERROR;
 }

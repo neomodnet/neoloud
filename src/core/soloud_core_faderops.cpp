@@ -97,21 +97,21 @@ void Soloud::fadeRelativePlaySpeed(handle aVoiceHandle, float aTo, time aTime)
 	FOR_ALL_VOICES_POST
 }
 
-void Soloud::fadeTempo(handle aVoiceHandle, float aTo, time aTime)
+result Soloud::fadeTempo(handle aVoiceHandle, float aTo, time aTime)
 {
 	if (aTime <= 0 || aTo <= 0)
-	{
-		setTempo(aVoiceHandle, aTo);
-		return;
-	}
+		return setTempo(aVoiceHandle, aTo);
 
+	result res = SO_NO_ERROR;
 	FOR_ALL_VOICES_PRE
 	float from = mVoice[ch]->mStretcher ? (float)mVoice[ch]->mStretcher->getTempo() : 1.0f;
 	// engaged here rather than by the audio thread's first step of the fade
-	if (aTo != from)
-		engageVoiceTimeStretch_internal(mVoice[ch]);
-	mVoice[ch]->mTempoFader.set(from, aTo, aTime, mVoice[ch]->mStreamTime);
+	if (aTo != from && engageVoiceTimeStretch_internal(mVoice[ch], aTo) != SO_NO_ERROR)
+		res = OUT_OF_MEMORY;
+	else
+		mVoice[ch]->mTempoFader.set(from, aTo, aTime, mVoice[ch]->mStreamTime);
 	FOR_ALL_VOICES_POST
+	return res;
 }
 
 void Soloud::fadeGlobalVolume(float aTo, time aTime)
@@ -154,18 +154,19 @@ void Soloud::oscillatePan(handle aVoiceHandle, float aFrom, float aTo, time aTim
 	FOR_ALL_VOICES_POST
 }
 
-void Soloud::oscillateTempo(handle aVoiceHandle, float aFrom, float aTo, time aTime)
+result Soloud::oscillateTempo(handle aVoiceHandle, float aFrom, float aTo, time aTime)
 {
 	if (aTime <= 0 || aTo == aFrom || aFrom <= 0 || aTo <= 0)
-	{
-		setTempo(aVoiceHandle, aTo);
-		return;
-	}
+		return setTempo(aVoiceHandle, aTo);
 
+	result res = SO_NO_ERROR;
 	FOR_ALL_VOICES_PRE
-	engageVoiceTimeStretch_internal(mVoice[ch]);
-	mVoice[ch]->mTempoFader.setLFO(aFrom, aTo, aTime, mVoice[ch]->mStreamTime);
+	if (engageVoiceTimeStretch_internal(mVoice[ch], aFrom) != SO_NO_ERROR || engageVoiceTimeStretch_internal(mVoice[ch], aTo) != SO_NO_ERROR)
+		res = OUT_OF_MEMORY;
+	else
+		mVoice[ch]->mTempoFader.setLFO(aFrom, aTo, aTime, mVoice[ch]->mStreamTime);
 	FOR_ALL_VOICES_POST
+	return res;
 }
 
 void Soloud::oscillateRelativePlaySpeed(handle aVoiceHandle, float aFrom, float aTo, time aTime)

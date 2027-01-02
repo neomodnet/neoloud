@@ -7,6 +7,7 @@ darray::darray()
 	mAllocChunk = 128;
 	mAllocated = mUsed = 0;
 	mData = nullptr;
+	mOutOfMemory = false;
 }
 
 void darray::clear()
@@ -15,6 +16,7 @@ void darray::clear()
 	mAllocChunk = 128;
 	mAllocated = mUsed = 0;
 	mData = nullptr;
+	mOutOfMemory = false;
 }
 
 darray::~darray()
@@ -43,6 +45,7 @@ char *darray::getDataInPos(int aPosition)
 			free(mData);
 			mData = nullptr;
 			mAllocated = mUsed = 0;
+			mOutOfMemory = true;
 			return nullptr;
 		}
 		else
@@ -64,7 +67,10 @@ char *darray::getDataInPos(int aPosition)
 
 void darray::put(int aData)
 {
+	if (mOutOfMemory)
+		return;
 	char *s = getDataInPos(mUsed);
 
-	*s = (char)aData;
+	if (s)
+		*s = (char)aData;
 }

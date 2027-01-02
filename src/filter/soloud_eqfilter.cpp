@@ -27,13 +27,15 @@ freely, subject to the following restrictions:
 
 #include <cmath>
 #include <string.h>
+#include <new>
 
 namespace SoLoud
 {
 EqFilterInstance::EqFilterInstance(EqFilter *aParent)
 {
 	mParent = aParent;
-	initParams(9);
+	if (initParams(9) != SO_NO_ERROR)
+		return;
 	mParam[BAND1] = aParent->mVolume[BAND1 - BAND1];
 	mParam[BAND2] = aParent->mVolume[BAND2 - BAND1];
 	mParam[BAND3] = aParent->mVolume[BAND3 - BAND1];
@@ -139,6 +141,6 @@ EqFilter::EqFilter()
 
 FilterInstance *EqFilter::createInstance()
 {
-	return new EqFilterInstance(this);
+	return new (std::nothrow) EqFilterInstance(this);
 }
 } // namespace SoLoud

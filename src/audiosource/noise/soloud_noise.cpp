@@ -27,6 +27,7 @@ freely, subject to the following restrictions:
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <new>
 
 namespace SoLoud
 {
@@ -123,7 +124,7 @@ Noise::~Noise()
 
 AudioSourceInstance *Noise::createInstance()
 {
-	return new NoiseInstance(this);
+	return new (std::nothrow) NoiseInstance(this);
 }
 
 }; // namespace SoLoud

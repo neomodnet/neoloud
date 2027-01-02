@@ -369,7 +369,8 @@ public:
 	result getSpeakerPosition(unsigned int aChannel, float &aX, float &aY, float &aZ);
 
 	// Start playing a sound. Returns voice handle, which can be ignored or used to alter the playing sound's parameters, or 0 if there is no free
-	// voice. Negative volume means to use default. Destroying the sound stops it, and so does playing it on another Soloud object.
+	// voice or not enough memory. Negative volume means to use default. Destroying the sound stops it, and so does playing it on another Soloud
+	// object.
 	handle play(AudioSource &aSound, float aVolume = -1.0f, float aPan = 0.0f, bool aPaused = 0, unsigned int aBus = 0);
 	// Start playing a sound delayed in relation to other sounds called via this function. Negative volume means to use default.
 	handle playClocked(time aSoundTime, AudioSource &aSound, float aVolume = -1.0f, float aPan = 0.0f, unsigned int aBus = 0);
@@ -504,7 +505,7 @@ public:
 	// Set up relative play speed fader
 	void fadeRelativePlaySpeed(handle aVoiceHandle, float aTo, time aTime);
 	// Set up tempo fader (see setTempo)
-	void fadeTempo(handle aVoiceHandle, float aTo, time aTime);
+	result fadeTempo(handle aVoiceHandle, float aTo, time aTime);
 	// Set up global volume fader
 	void fadeGlobalVolume(float aTo, time aTime);
 	// Schedule a stream to pause
@@ -517,14 +518,14 @@ public:
 	// Set up panning oscillator
 	void oscillatePan(handle aVoiceHandle, float aFrom, float aTo, time aTime);
 	// Set up tempo oscillator (see setTempo)
-	void oscillateTempo(handle aVoiceHandle, float aFrom, float aTo, time aTime);
+	result oscillateTempo(handle aVoiceHandle, float aFrom, float aTo, time aTime);
 	// Set up relative play speed oscillator
 	void oscillateRelativePlaySpeed(handle aVoiceHandle, float aFrom, float aTo, time aTime);
 	// Set up global volume oscillator
 	void oscillateGlobalVolume(float aFrom, float aTo, time aTime);
 
-	// Set global filters. Set to NULL to clear the filter.
-	void setGlobalFilter(unsigned int aFilterId, Filter *aFilter);
+	// Set global filters. Set to NULL to clear the filter. If this fails, the filter that was set before stays.
+	result setGlobalFilter(unsigned int aFilterId, Filter *aFilter);
 
 	// Enable or disable visualization data gathering
 	void setVisualizationEnable(bool aEnable);
@@ -635,8 +636,9 @@ public:
 	// Set voice (not handle) tempo / pitch shift, engaging its time-stretch stage on the first value other than 1.0.
 	result setVoiceTempo_internal(unsigned int aVoice, float aTempo);
 	result setVoicePitchShift_internal(unsigned int aVoice, float aFactor);
-	// Engage a voice's time-stretch stage (at unity, until a tempo or pitch shift is set) if it has none.
-	void engageVoiceTimeStretch_internal(AudioSourceInstance *voice);
+	// Engage a voice's time-stretch stage (at unity, until a tempo or pitch shift is set) if it has none, and have it allocate what it needs for
+	// any tempo from its current one up to aTempo.
+	result engageVoiceTimeStretch_internal(AudioSourceInstance *voice, float aTempo = 1.0f);
 	// After a tempo or pitch shift change: drop the voice's time-stretch stage once it is back at unity tempo and pitch shift, or have it
 	// prime again when the change calls for its other engine, either by seeking the source back to the play position.
 	void settleVoiceTimeStretch_internal(AudioSourceInstance *voice);
@@ -740,8 +742,8 @@ public:
 public:
 	// Implementation details exposed for output backends.
 
-	// Handle rest of initialization (called from backend)
-	void postinit_internal(unsigned int aSamplerate, unsigned int aBufferSize, unsigned int aChannels);
+	// Handle rest of initialization (called from backend). If this returns OUT_OF_MEMORY, nothing has changed, and the device can't be started.
+	result postinit_internal(unsigned int aSamplerate, unsigned int aBufferSize, unsigned int aChannels);
 
 	// Returns mixed float samples in buffer. Called by the back-end, or user with null driver. Any number of samples is fine.
 	void mix(void *aBuffer, unsigned int aSamples, mixing::SAMPLE_FORMAT aFormat = mixing::SAMPLE_FLOAT32);

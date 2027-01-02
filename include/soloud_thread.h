@@ -41,24 +41,25 @@ void destroyMutex(void *aHandle);
 void lockMutex(void *aHandle);
 void unlockMutex(void *aHandle);
 
-// For std::lock_guard. (std::mutex needs the C++ runtime library with some standard libraries, see src/nocxx)
+// For std::lock_guard. Unlike createMutex(), which returns null if there isn't enough memory, this doesn't allocate. (std::mutex needs the C++
+// runtime library with some standard libraries, see src/nocxx)
 class Mutex
 {
 public:
-	Mutex()
-	    : mHandle(createMutex())
-	{
-	}
-	~Mutex() { destroyMutex(mHandle); }
+	Mutex();
+	~Mutex();
 	Mutex(const Mutex &) = delete;
 	Mutex &operator=(const Mutex &) = delete;
-	void lock() { lockMutex(mHandle); }
-	void unlock() { unlockMutex(mHandle); }
+	void lock() { lockMutex(mStorage); }
+	void unlock() { unlockMutex(mStorage); }
 
 private:
-	void *mHandle;
+	// at least as large as any platform's type
+	static constexpr int STORAGE_SIZE = 128;
+	alignas(long double) unsigned char mStorage[STORAGE_SIZE];
 };
 
+// Returns null if it can't be created
 ThreadHandle createThread(threadFunction aThreadFunction, void *aParameter);
 
 void sleep(int aMSec);
@@ -77,7 +78,7 @@ public:
 class Pool
 {
 public:
-	// Initialize and run thread pool. For thread count 0, work is done at addWork call.
+	// Initialize and run thread pool. For thread count 0, or if no threads can be created, work is done at addWork call.
 	void init(int aThreadCount);
 	// Ctor, sets known state
 	Pool();

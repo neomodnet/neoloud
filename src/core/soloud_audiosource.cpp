@@ -85,6 +85,7 @@ AudioSourceInstance::AudioSourceInstance()
       mAudioSourceID(0),
       mBusHandle(UINT_MAX),
       mFilter(),
+      mOutOfMemory(false),
       mDelaySamples(0),
       mLoopPoint(0),
       mResampleBufferFill(RESAMPLE_HISTORY),
@@ -106,8 +107,11 @@ AudioSourceInstance::~AudioSourceInstance()
 	}
 }
 
-void AudioSourceInstance::init(AudioSource &aSource, int aPlayIndex)
+result AudioSourceInstance::init(AudioSource &aSource, int aPlayIndex)
 {
+	if (mOutOfMemory)
+		return OUT_OF_MEMORY;
+
 	mPlayIndex = aPlayIndex;
 	mBaseSamplerate = aSource.mBaseSamplerate;
 	mSamplerate = mBaseSamplerate;
@@ -117,7 +121,8 @@ void AudioSourceInstance::init(AudioSource &aSource, int aPlayIndex)
 	mLoopPoint = aSource.mLoopPoint;
 
 	// Grow the resample buffer to cover this source's channel count (only heap-allocates for >INLINE_CHANNELS channels)
-	mResampleBuffer.ensureCapacity(mChannels * RESAMPLE_BUFFER_SIZE);
+	if (mResampleBuffer.ensureCapacity(mChannels * RESAMPLE_BUFFER_SIZE) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	clearResampleBuffer();
 
 	if (aSource.mFlags & AudioSource::SHOULD_LOOP)
@@ -144,6 +149,7 @@ void AudioSourceInstance::init(AudioSource &aSource, int aPlayIndex)
 	{
 		mFlags |= AudioSourceInstance::DISABLE_AUTOSTOP;
 	}
+	return SO_NO_ERROR;
 }
 
 result AudioSourceInstance::rewind()
@@ -265,11 +271,12 @@ void AudioSource::setAutoStop(bool aAutoStop)
 	}
 }
 
-void AudioSource::setFilter(unsigned int aFilterId, Filter *aFilter)
+result AudioSource::setFilter(unsigned int aFilterId, Filter *aFilter)
 {
 	if (aFilterId >= FILTERS_PER_STREAM)
-		return;
+		return INVALID_PARAMETER;
 	mFilter[aFilterId] = aFilter;
+	return SO_NO_ERROR;
 }
 
 void AudioSource::stop()

@@ -54,6 +54,9 @@ result miniaudio_enumerate_devices(SoLoud::Soloud *aSoloud);
 result sdl3_enumerate_devices(SoLoud::Soloud *aSoloud);
 result asio_enumerate_devices(SoLoud::Soloud *aSoloud);
 
+// Create an instance of a filter that is ready to be used. Returns null if there isn't enough memory.
+FilterInstance *createFilterInstance_internal(Filter &aFilter);
+
 // for environment variables and driver names (only ignores the case of ASCII letters). strncasecmp is not available everywhere
 inline bool startsWithIgnoreCase(const char *aString, const char *aPrefix)
 {

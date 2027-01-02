@@ -28,7 +28,8 @@ SNDBUFFER::~SNDBUFFER()
 void SNDBUFFER::reset()
 {
 	read_position = 0;
-	memset(buffer, 0, size * sizeof(SNDSAMPLE));
+	if (buffer)
+		memset(buffer, 0, size * sizeof(SNDSAMPLE));
 }
 
 void SNDBUFFER::get_buffers(bufptr_t &pos1, unsigned &size1, bufptr_t &pos2, unsigned &size2, unsigned count)

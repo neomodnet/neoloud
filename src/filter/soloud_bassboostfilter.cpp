@@ -25,12 +25,15 @@ freely, subject to the following restrictions:
 #include "soloud_bassboostfilter.h"
 #include "soloud_error.h"
 
+#include <new>
+
 namespace SoLoud
 {
 BassboostFilterInstance::BassboostFilterInstance(BassboostFilter *aParent)
 {
 	mParent = aParent;
-	initParams(2);
+	if (initParams(2) != SO_NO_ERROR)
+		return;
 	mParam[BOOST] = aParent->mBoost;
 }
 
@@ -90,6 +93,6 @@ BassboostFilter::BassboostFilter()
 
 FilterInstance *BassboostFilter::createInstance()
 {
-	return new BassboostFilterInstance(this);
+	return new (std::nothrow) BassboostFilterInstance(this);
 }
 } // namespace SoLoud

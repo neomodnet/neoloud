@@ -25,6 +25,8 @@ freely, subject to the following restrictions:
 #include "soloud.h"
 #include "soloud_audiosource.h"
 
+#include <new>
+
 // Voice group operations
 
 namespace SoLoud
@@ -40,7 +42,12 @@ handle Soloud::createVoiceGroup()
 	{
 		if (mVoiceGroup[i] == nullptr)
 		{
-			mVoiceGroup[i] = new unsigned int[17];
+			mVoiceGroup[i] = new (std::nothrow) unsigned int[17];
+			if (mVoiceGroup[i] == nullptr)
+			{
+				unlockAudioMutex_internal();
+				return 0;
+			}
 			mVoiceGroup[i][0] = 16;
 			mVoiceGroup[i][1] = 0;
 			unlockAudioMutex_internal();
@@ -53,26 +60,31 @@ handle Soloud::createVoiceGroup()
 		return 0;
 	}
 	unsigned int oldcount = mVoiceGroupCount;
-	if (mVoiceGroupCount == 0)
+	unsigned int newcount = (oldcount == 0 ? 4 : oldcount) * 2;
+	unsigned int **vg = new (std::nothrow) unsigned int *[newcount];
+	unsigned int *group = new (std::nothrow) unsigned int[17];
+	if (vg == nullptr || group == nullptr)
 	{
-		mVoiceGroupCount = 4;
+		unlockAudioMutex_internal();
+		delete[] vg;
+		delete[] group;
+		return 0;
 	}
-	mVoiceGroupCount *= 2;
-	unsigned int **vg = new unsigned int *[mVoiceGroupCount];
 	for (i = 0; i < oldcount; i++)
 	{
 		vg[i] = mVoiceGroup[i];
 	}
 
-	for (; i < mVoiceGroupCount; i++)
+	for (; i < newcount; i++)
 	{
 		vg[i] = nullptr;
 	}
 
 	delete[] mVoiceGroup;
 	mVoiceGroup = vg;
+	mVoiceGroupCount = newcount;
 	i = oldcount;
-	mVoiceGroup[i] = new unsigned int[17];
+	mVoiceGroup[i] = group;
 	mVoiceGroup[i][0] = 16;
 	mVoiceGroup[i][1] = 0;
 	unlockAudioMutex_internal();
@@ -129,7 +141,12 @@ result Soloud::addVoiceToGroup(handle aVoiceGroupHandle, handle aVoiceHandle)
 	}
 
 	// Full group, allocate more memory
-	unsigned int *n = new unsigned int[mVoiceGroup[c][0] * 2 + 1];
+	unsigned int *n = new (std::nothrow) unsigned int[mVoiceGroup[c][0] * 2 + 1];
+	if (n == nullptr)
+	{
+		unlockAudioMutex_internal();
+		return OUT_OF_MEMORY;
+	}
 	for (i = 0; i < mVoiceGroup[c][0]; i++)
 		n[i] = mVoiceGroup[c][i];
 	n[n[0]] = aVoiceHandle;

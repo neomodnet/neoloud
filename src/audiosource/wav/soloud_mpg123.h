@@ -42,7 +42,8 @@ namespace SoLoud::MPG123
 struct MPG123Decoder;
 
 // decoder functions
-MPG123Decoder *open(File *aFile);
+// Returns null on failure. aOutOfMemory is set if the reason is a lack of memory, here or later while decoding, so it has to outlive the decoder.
+MPG123Decoder *open(File *aFile, bool &aOutOfMemory);
 void close(MPG123Decoder *aDecoder);
 int getChannels(MPG123Decoder *aDecoder);
 int getSampleRate(MPG123Decoder *aDecoder);
@@ -54,7 +55,7 @@ bool isAtEnd(MPG123Decoder *aDecoder);
 #else
 // clang-format off
 struct MPG123Decoder{};
-inline MPG123Decoder *open(File * /*aFile*/) { return nullptr; }
+inline MPG123Decoder *open(File * /*aFile*/, bool & /*aOutOfMemory*/) { return nullptr; }
 inline void close(MPG123Decoder * /*aDecoder*/) { ; }
 inline int getChannels(MPG123Decoder * /*aDecoder*/) { return -1; }
 inline int getSampleRate(MPG123Decoder * /*aDecoder*/) { return -1; }

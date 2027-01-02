@@ -28,8 +28,10 @@ freely, subject to the following restrictions:
 #include "soloud_containers.h"
 #include "soloud_error.h"
 
+#include <stdint.h>
 #include <string.h>
 #include <new>
+#include <utility>
 
 namespace SoLoud
 {
@@ -50,8 +52,9 @@ std::align_val_t getAlignment()
 template <typename R>
 R *allocateAligned(size_t aCount)
 {
-	// with -fno-exceptions, allocation failure terminates instead of throwing, so this never returns null
-	return static_cast<R *>(::operator new(aCount * sizeof(R), getAlignment()));
+	if (aCount > SIZE_MAX / sizeof(R))
+		return nullptr;
+	return static_cast<R *>(::operator new(aCount * sizeof(R), getAlignment(), std::nothrow));
 }
 
 void freeAligned(void *aData)
@@ -67,10 +70,19 @@ void freeAligned(void *aData)
 // This is publicly-accessible, declared in include/soloud_containers.h, but uses the correct alignment depending on the CPU features.
 result AlignedFloatBuffer::init(unsigned int aFloats)
 {
+	float *data = allocateAligned<float>(aFloats);
+	if (!data)
+		return OUT_OF_MEMORY;
 	freeAligned(mData);
+	mData = data;
 	mFloats = aFloats;
-	mData = allocateAligned<float>(mFloats);
 	return SO_NO_ERROR;
+}
+
+void AlignedFloatBuffer::swap(AlignedFloatBuffer &aOther)
+{
+	std::swap(mData, aOther.mData);
+	std::swap(mFloats, aOther.mFloats);
 }
 
 void AlignedFloatBuffer::clear()
@@ -89,15 +101,18 @@ InlineFloatArray::~InlineFloatArray()
 	freeAligned(mHeap);
 }
 
-void InlineFloatArray::ensureCapacity(size_t aFloats)
+result InlineFloatArray::ensureCapacity(size_t aFloats)
 {
 	if (aFloats <= mCapacity)
-		return;
+		return SO_NO_ERROR;
 
 	float *bigger = allocateAligned<float>(aFloats);
+	if (!bigger)
+		return OUT_OF_MEMORY;
 	freeAligned(mHeap);
 	mHeap = bigger;
 	mCapacity = aFloats;
+	return SO_NO_ERROR;
 }
 
 } // namespace SoLoud

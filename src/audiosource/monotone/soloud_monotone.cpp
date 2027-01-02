@@ -30,6 +30,7 @@ freely, subject to the following restrictions:
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <new>
 
 namespace SoLoud
 {
@@ -347,7 +348,9 @@ Monotone::~Monotone()
 static char *mystrdup(const char *src)
 {
 	int len = (int)strlen(src);
-	char *res = new char[len + 1];
+	char *res = new (std::nothrow) char[len + 1];
+	if (!res)
+		return nullptr;
 	memcpy(res, src, len);
 	res[len] = 0;
 	return res;
@@ -402,6 +405,11 @@ result Monotone::loadFile(File *aFile)
 	aFile->read(temp, 41);
 	temp[temp[0] + 1] = 0; // pascal -> asciiz: pascal strings have length as first byte
 	mSong.mComment = mystrdup((char *)temp + 1);
+	if (!mSong.mTitle || !mSong.mComment)
+	{
+		clear();
+		return OUT_OF_MEMORY;
+	}
 	aFile->read(temp, 4);
 	mSong.mVersion = temp[0];
 	mSong.mTotalPatterns = temp[1];
@@ -413,7 +421,12 @@ result Monotone::loadFile(File *aFile)
 	}
 	aFile->read(mSong.mOrder.data(), 256);
 	int totalnotes = 64 * mSong.mTotalPatterns * mSong.mTotalTracks;
-	mSong.mPatternData = new unsigned int[totalnotes];
+	mSong.mPatternData = new (std::nothrow) unsigned int[totalnotes];
+	if (!mSong.mPatternData)
+	{
+		clear();
+		return OUT_OF_MEMORY;
+	}
 	for (i = 0; i < totalnotes; i++)
 	{
 		aFile->read(temp, 2);
@@ -431,7 +444,7 @@ result Monotone::loadFile(File *aFile)
 
 AudioSourceInstance *Monotone::createInstance()
 {
-	return new MonotoneInstance(this);
+	return new (std::nothrow) MonotoneInstance(this);
 }
 
 }; // namespace SoLoud

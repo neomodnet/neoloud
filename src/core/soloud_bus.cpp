@@ -25,6 +25,8 @@ freely, subject to the following restrictions:
 #include "soloud_bus.h"
 
 #include <cmath>
+#include <utility>
+#include <new>
 #include "soloud_audiosource.h"
 #include "soloud_fft.h"
 #include "soloud_internal.h"
@@ -42,15 +44,17 @@ BusInstance::BusInstance(Bus *aParent)
 		mVisualizationWaveData[i] = 0;
 	// the mixer reads at most VoiceScratch::READ_BUFFER_SIZE floats from a voice at a time, which bounds the buffers this is asked to fill from
 	// the audio thread. getAudio() grows the scratch if something asks for more, like seek() discarding through it from the main thread.
-	mScratch.init(mixing::VoiceScratch::size(mixing::VoiceScratch::READ_BUFFER_SIZE / aParent->mChannels, aParent->mChannels));
+	if (mScratch.init(mixing::VoiceScratch::size(mixing::VoiceScratch::READ_BUFFER_SIZE / aParent->mChannels, aParent->mChannels)) != SO_NO_ERROR)
+		mOutOfMemory = true;
 }
 
 unsigned int BusInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize)
 {
 	int handle = mParent->mChannelHandle;
-	if (handle == 0)
+	const unsigned int scratchSize = mixing::VoiceScratch::size(aBufferSize, mChannels);
+	if (handle == 0 || (mScratch.mFloats < scratchSize && mScratch.init(scratchSize) != SO_NO_ERROR))
 	{
-		// Avoid reuse of scratch data if this bus hasn't played anything yet
+		// Avoid reuse of scratch data if this bus hasn't played anything yet (or can't)
 		unsigned int i;
 		for (i = 0; i < aBufferSize * mChannels; i++)
 			aBuffer[i] = 0;
@@ -59,8 +63,6 @@ unsigned int BusInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, 
 
 	Soloud *s = mParent->mSoloud;
 
-	if (mScratch.mFloats < mixing::VoiceScratch::size(aBufferSize, mChannels))
-		mScratch.init(mixing::VoiceScratch::size(aBufferSize, mChannels));
 	s->mixBus_internal(aBuffer, aSamplesToRead, aBufferSize, mScratch.mData, handle, mSamplerate, mChannels, mParent->mResampler);
 
 	int i;
@@ -157,7 +159,7 @@ Bus::~Bus()
 BusInstance *Bus::createInstance()
 {
 	stop();
-	mInstance = new BusInstance(this);
+	mInstance = new (std::nothrow) BusInstance(this);
 	return mInstance;
 }
 
@@ -234,28 +236,27 @@ void Bus::annexSound(handle aVoiceHandle)
 	FOR_ALL_VOICES_POST_EXT
 }
 
-void Bus::setFilter(unsigned int aFilterId, Filter *aFilter)
+result Bus::setFilter(unsigned int aFilterId, Filter *aFilter)
 {
 	if (aFilterId >= FILTERS_PER_STREAM)
-		return;
-
-	mFilter[aFilterId] = aFilter;
+		return INVALID_PARAMETER;
 
 	if (mSoloud)
 	{
+		FilterInstance *instance = aFilter ? createFilterInstance_internal(*aFilter) : nullptr;
+		if (aFilter && !instance)
+			return OUT_OF_MEMORY;
+
 		mSoloud->lockAudioMutex_internal();
 		if (mInstance)
-		{
-			delete mInstance->mFilter[aFilterId];
-			mInstance->mFilter[aFilterId] = nullptr;
-
-			if (aFilter)
-			{
-				mInstance->mFilter[aFilterId] = mFilter[aFilterId]->createInstance();
-			}
-		}
+			std::swap(mInstance->mFilter[aFilterId], instance);
 		mSoloud->unlockAudioMutex_internal();
+		// the one before, or the new one if the bus isn't playing
+		delete instance;
 	}
+
+	mFilter[aFilterId] = aFilter;
+	return SO_NO_ERROR;
 }
 
 result Bus::setChannels(unsigned int aChannels)

@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 
 #include <cmath>
 #include <string.h>
+#include <new>
 
 namespace SoLoud
 {
@@ -36,7 +37,8 @@ FlangerFilterInstance::FlangerFilterInstance(FlangerFilter *aParent)
 	mBufferLength = 0;
 	mOffset = 0;
 	mIndex = 0;
-	initParams(3);
+	if (initParams(3) != SO_NO_ERROR)
+		return;
 	mParam[FlangerFilter::WET] = 1;
 	mParam[FlangerFilter::FREQ] = mParent->mFreq;
 	mParam[FlangerFilter::DELAY] = mParent->mDelay;
@@ -48,9 +50,13 @@ void FlangerFilterInstance::filter(float *aBuffer, unsigned int aSamples, unsign
 
 	if (mBufferLength < mParam[FlangerFilter::DELAY] * aSamplerate)
 	{
+		const int bufferLength = (int)std::ceil(mParam[FlangerFilter::DELAY] * aSamplerate);
+		float *buffer = new (std::nothrow) float[bufferLength * aChannels];
+		if (!buffer)
+			return;
 		delete[] mBuffer;
-		mBufferLength = (int)std::ceil(mParam[FlangerFilter::DELAY] * aSamplerate);
-		mBuffer = new float[mBufferLength * aChannels];
+		mBuffer = buffer;
+		mBufferLength = bufferLength;
 		memset(mBuffer, 0, sizeof(float) * mBufferLength * aChannels);
 	}
 
@@ -137,6 +143,6 @@ float FlangerFilter::getParamMin(unsigned int aParamIndex)
 
 FilterInstance *FlangerFilter::createInstance()
 {
-	return new FlangerFilterInstance(this);
+	return new (std::nothrow) FlangerFilterInstance(this);
 }
 } // namespace SoLoud

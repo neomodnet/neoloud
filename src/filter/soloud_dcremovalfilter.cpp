@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 #include "soloud_error.h"
 
 #include <cmath>
+#include <new>
 
 namespace SoLoud
 {
@@ -36,7 +37,8 @@ DCRemovalFilterInstance::DCRemovalFilterInstance(DCRemovalFilter *aParent)
 	mBufferLength = 0;
 	mTotals = nullptr;
 	mOffset = 0;
-	initParams(1);
+	if (initParams(1) != SO_NO_ERROR)
+		return;
 }
 
 void DCRemovalFilterInstance::filter(float *aBuffer, unsigned int aSamples, unsigned int aBufferSize, unsigned int aChannels, float aSamplerate, double aTime)
@@ -46,8 +48,11 @@ void DCRemovalFilterInstance::filter(float *aBuffer, unsigned int aSamples, unsi
 	if (mBuffer == nullptr)
 	{
 		mBufferLength = (int)std::ceil(mLength * aSamplerate);
-		mBuffer = new float[mBufferLength * aChannels];
-		mTotals = new float[aChannels];
+		// the totals are at the end
+		mBuffer = new (std::nothrow) float[mBufferLength * aChannels + aChannels];
+		if (!mBuffer)
+			return;
+		mTotals = mBuffer + mBufferLength * aChannels;
 		unsigned int i;
 		for (i = 0; i < aChannels; i++)
 		{
@@ -85,7 +90,6 @@ void DCRemovalFilterInstance::filter(float *aBuffer, unsigned int aSamples, unsi
 DCRemovalFilterInstance::~DCRemovalFilterInstance()
 {
 	delete[] mBuffer;
-	delete[] mTotals;
 }
 
 DCRemovalFilter::DCRemovalFilter()
@@ -105,6 +109,6 @@ result DCRemovalFilter::setParams(float aLength)
 
 FilterInstance *DCRemovalFilter::createInstance()
 {
-	return new DCRemovalFilterInstance(this);
+	return new (std::nothrow) DCRemovalFilterInstance(this);
 }
 } // namespace SoLoud

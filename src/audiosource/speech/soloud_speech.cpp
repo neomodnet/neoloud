@@ -24,6 +24,7 @@ freely, subject to the following restrictions:
 #include "soloud_speech.h"
 #include "soloud.h"
 #include <string.h>
+#include <new>
 
 namespace SoLoud
 {
@@ -31,7 +32,9 @@ SpeechInstance::SpeechInstance(Speech *aParent)
 {
 	mParent = aParent;
 	mSynth.init(mParent->mBaseFrequency, mParent->mBaseSpeed, mParent->mBaseDeclination, mParent->mBaseWaveform);
-	mSample = new short[mSynth.mNspFr * 100];
+	mSample = new (std::nothrow) short[mSynth.mNspFr * 100];
+	if (!mSample)
+		mOutOfMemory = true;
 	mSynth.initsynth(mParent->mElement.getSize(), (unsigned char *)mParent->mElement.getData());
 	mOffset = 10;
 	mSampleCount = 10;
@@ -121,7 +124,14 @@ result Speech::setText(const char *aText)
 	mElement.clear();
 	darray phone;
 	xlate_string(aText, &phone);
-	mFrames = klatt::phone_to_elm(phone.getData(), phone.getSize(), &mElement);
+	if (!phone.isOutOfMemory())
+		mFrames = klatt::phone_to_elm(phone.getData(), phone.getSize(), &mElement);
+	if (phone.isOutOfMemory() || mElement.isOutOfMemory())
+	{
+		mElement.clear();
+		mFrames = 0;
+		return OUT_OF_MEMORY;
+	}
 	return 0;
 }
 
@@ -142,6 +152,6 @@ Speech::~Speech()
 
 AudioSourceInstance *Speech::createInstance()
 {
-	return new SpeechInstance(this);
+	return new (std::nothrow) SpeechInstance(this);
 }
 }; // namespace SoLoud

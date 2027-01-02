@@ -55,6 +55,9 @@ public:
 	TimeStretcher(unsigned int aChannels, float aSamplerate);
 	~TimeStretcher();
 
+	// Has to be called before anything else. Returns false if there isn't enough memory, and the stage can't be used then.
+	[[nodiscard]] bool init();
+
 	TimeStretcher(const TimeStretcher &) = delete;
 	TimeStretcher &operator=(const TimeStretcher &) = delete;
 	TimeStretcher(TimeStretcher &&) = delete;
@@ -66,6 +69,9 @@ public:
 	// Forget the audio in flight: the source was seeked, so the next produce() primes again from its new position
 	void invalidate();
 
+	// Allocate what the stage needs for any tempo between the ones this was called for, so that setTempo(), which needs it to have been called,
+	// doesn't allocate. init() does this for a tempo of 1.0. Returns false and changes nothing if there isn't enough memory.
+	[[nodiscard]] bool reserve(double aTempo);
 	// A tempo set while the stage is primed reaches its output outputLatency() frames later; the frames until then keep the old spacing
 	void setTempo(double aTempo);
 	void setPitch(float aPitch);
@@ -131,6 +137,7 @@ private:
 	std::unique_ptr<WsolaEngine> mWsola;
 	Engine *mEngine = nullptr; // the one the stage is primed with, null until the first priming
 	const unsigned int mChannels;
+	const float mSamplerate;
 	double mTempo = 1.0;
 	float mPitch = 1.0f;
 	AlignedFloatBuffer mInput;                     // the source frames of one process() call, followed by the loop path's scratch, see readInput()

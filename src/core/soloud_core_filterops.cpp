@@ -29,21 +29,21 @@ freely, subject to the following restrictions:
 
 namespace SoLoud
 {
-void Soloud::setGlobalFilter(unsigned int aFilterId, Filter *aFilter)
+result Soloud::setGlobalFilter(unsigned int aFilterId, Filter *aFilter)
 {
 	if (aFilterId >= FILTERS_PER_STREAM)
-		return;
+		return INVALID_PARAMETER;
+
+	FilterInstance *instance = aFilter ? createFilterInstance_internal(*aFilter) : nullptr;
+	if (aFilter && !instance)
+		return OUT_OF_MEMORY;
 
 	lockAudioMutex_internal();
 	delete mFilterInstance[aFilterId];
-	mFilterInstance[aFilterId] = nullptr;
-
+	mFilterInstance[aFilterId] = instance;
 	mFilter[aFilterId] = aFilter;
-	if (aFilter)
-	{
-		mFilterInstance[aFilterId] = mFilter[aFilterId]->createInstance();
-	}
 	unlockAudioMutex_internal();
+	return SO_NO_ERROR;
 }
 
 float Soloud::getFilterParameter(handle aVoiceHandle, unsigned int aFilterId, unsigned int aAttributeId)

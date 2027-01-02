@@ -102,6 +102,7 @@ public:
 	MemoryFile() = default;
 	~MemoryFile() override;
 
+	// A copy is empty if there isn't enough memory for it
 	MemoryFile(const MemoryFile &);
 	MemoryFile &operator=(const MemoryFile &);
 	MemoryFile(MemoryFile &&) noexcept;
@@ -121,6 +122,9 @@ public:
 	result openFileToMem(File *aFile);
 
 protected:
+	// Allocate mLength bytes of our own, filled from aData unless it's null. Empties the file if there isn't enough memory.
+	result copyData(const unsigned char *aData);
+
 	const unsigned char *mDataPtr{nullptr};
 	unsigned int mOffset{0};
 	bool mDataOwned{false};

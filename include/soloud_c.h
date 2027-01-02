@@ -30,8 +30,8 @@ freely, subject to the following restrictions:
 /* SoLoud C-Api Code Generator (c)2013-2020 Jari Komppa http://iki.fi/sol/ */
 
 /*
- * - Objects are created with X_create and destroyed with X_destroy. A source can be played any number of times at once, and destroying it
- *   stops it. A filter has to outlive the sources, busses and engines it is set on.
+ * - Objects are created with X_create and destroyed with X_destroy. X_create returns NULL if there isn't enough memory. A source can be
+ *   played any number of times at once, and destroying it stops it. A filter has to outlive the sources, busses and engines it is set on.
  * - A source belongs to one engine at a time: playing it on another one stops it on the first.
  * - Functions with optional parameters come in two versions: X_y leaves them at the defaults which X_yEx has in its comments.
  * - Any kind of source can be passed as an AudioSource, and any kind of filter as a Filter.
@@ -455,7 +455,8 @@ extern "C"
 	// Get speaker position in 3d space
 	int Soloud_getSpeakerPosition(Soloud *aSoloud, unsigned int aChannel, float *aX, float *aY, float *aZ);
 	// Start playing a sound. Returns voice handle, which can be ignored or used to alter the playing sound's parameters, or 0 if there is no free
-	// voice. Negative volume means to use default. Destroying the sound stops it, and so does playing it on another Soloud object.
+	// voice or not enough memory. Negative volume means to use default. Destroying the sound stops it, and so does playing it on another Soloud
+	// object.
 	unsigned int Soloud_play(Soloud *aSoloud, AudioSource *aSound);
 	unsigned int Soloud_playEx(Soloud *aSoloud, AudioSource *aSound, float aVolume /* = -1.0f */, float aPan /* = 0.0f */, int aPaused /* = 0 */,
 	                           unsigned int aBus /* = 0 */);
@@ -591,7 +592,7 @@ extern "C"
 	// Set up relative play speed fader
 	void Soloud_fadeRelativePlaySpeed(Soloud *aSoloud, unsigned int aVoiceHandle, float aTo, double aTime);
 	// Set up tempo fader (see setTempo)
-	void Soloud_fadeTempo(Soloud *aSoloud, unsigned int aVoiceHandle, float aTo, double aTime);
+	int Soloud_fadeTempo(Soloud *aSoloud, unsigned int aVoiceHandle, float aTo, double aTime);
 	// Set up global volume fader
 	void Soloud_fadeGlobalVolume(Soloud *aSoloud, float aTo, double aTime);
 	// Schedule a stream to pause
@@ -603,13 +604,13 @@ extern "C"
 	// Set up panning oscillator
 	void Soloud_oscillatePan(Soloud *aSoloud, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime);
 	// Set up tempo oscillator (see setTempo)
-	void Soloud_oscillateTempo(Soloud *aSoloud, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime);
+	int Soloud_oscillateTempo(Soloud *aSoloud, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime);
 	// Set up relative play speed oscillator
 	void Soloud_oscillateRelativePlaySpeed(Soloud *aSoloud, unsigned int aVoiceHandle, float aFrom, float aTo, double aTime);
 	// Set up global volume oscillator
 	void Soloud_oscillateGlobalVolume(Soloud *aSoloud, float aFrom, float aTo, double aTime);
-	// Set global filters. Set to NULL to clear the filter.
-	void Soloud_setGlobalFilter(Soloud *aSoloud, unsigned int aFilterId, Filter *aFilter);
+	// Set global filters. Set to NULL to clear the filter. If this fails, the filter that was set before stays.
+	int Soloud_setGlobalFilter(Soloud *aSoloud, unsigned int aFilterId, Filter *aFilter);
 	// Enable or disable visualization data gathering
 	void Soloud_setVisualizationEnable(Soloud *aSoloud, int aEnable);
 	// Calculate and get 256 floats of FFT data for visualization. Visualization has to be enabled before use.
@@ -712,7 +713,7 @@ extern "C"
 	float Ay_getBaseSamplerate(Ay *aAy);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Ay_setFilter(Ay *aAy, unsigned int aFilterId, Filter *aFilter);
+	int Ay_setFilter(Ay *aAy, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Ay_stop(Ay *aAy);
 
@@ -747,8 +748,9 @@ extern "C"
 	 */
 	void Bus_destroy(Bus *aBus);
 	Bus *Bus_create(void);
-	// Set filter. Set to NULL to clear the filter. The filter has to outlive the bus, or be cleared before it is destroyed.
-	void Bus_setFilter(Bus *aBus, unsigned int aFilterId, Filter *aFilter);
+	// Set filter. Set to NULL to clear the filter. The filter has to outlive the bus, or be cleared before it is destroyed. If this fails, the filter
+	// that was set before stays.
+	int Bus_setFilter(Bus *aBus, unsigned int aFilterId, Filter *aFilter);
 	// Play sound through the bus. The bus itself has to be playing already. Returns 0 on failure.
 	unsigned int Bus_play(Bus *aBus, AudioSource *aSound);
 	unsigned int Bus_playEx(Bus *aBus, AudioSource *aSound, float aVolume /* = 1.0f */, float aPan /* = 0.0f */, int aPaused /* = 0 */);
@@ -973,7 +975,7 @@ extern "C"
 	float Monotone_getBaseSamplerate(Monotone *aMonotone);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Monotone_setFilter(Monotone *aMonotone, unsigned int aFilterId, Filter *aFilter);
+	int Monotone_setFilter(Monotone *aMonotone, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Monotone_stop(Monotone *aMonotone);
 
@@ -1017,7 +1019,7 @@ extern "C"
 	float Noise_getBaseSamplerate(Noise *aNoise);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Noise_setFilter(Noise *aNoise, unsigned int aFilterId, Filter *aFilter);
+	int Noise_setFilter(Noise *aNoise, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Noise_stop(Noise *aNoise);
 
@@ -1061,7 +1063,7 @@ extern "C"
 	float Openmpt_getBaseSamplerate(Openmpt *aOpenmpt);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Openmpt_setFilter(Openmpt *aOpenmpt, unsigned int aFilterId, Filter *aFilter);
+	int Openmpt_setFilter(Openmpt *aOpenmpt, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Openmpt_stop(Openmpt *aOpenmpt);
 
@@ -1111,7 +1113,7 @@ extern "C"
 	float Queue_getBaseSamplerate(Queue *aQueue);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Queue_setFilter(Queue *aQueue, unsigned int aFilterId, Filter *aFilter);
+	int Queue_setFilter(Queue *aQueue, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Queue_stop(Queue *aQueue);
 
@@ -1172,7 +1174,7 @@ extern "C"
 	float Sfxr_getBaseSamplerate(Sfxr *aSfxr);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Sfxr_setFilter(Sfxr *aSfxr, unsigned int aFilterId, Filter *aFilter);
+	int Sfxr_setFilter(Sfxr *aSfxr, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Sfxr_stop(Sfxr *aSfxr);
 
@@ -1217,7 +1219,7 @@ extern "C"
 	float Speech_getBaseSamplerate(Speech *aSpeech);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Speech_setFilter(Speech *aSpeech, unsigned int aFilterId, Filter *aFilter);
+	int Speech_setFilter(Speech *aSpeech, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Speech_stop(Speech *aSpeech);
 
@@ -1261,7 +1263,7 @@ extern "C"
 	float TedSid_getBaseSamplerate(TedSid *aTedSid);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void TedSid_setFilter(TedSid *aTedSid, unsigned int aFilterId, Filter *aFilter);
+	int TedSid_setFilter(TedSid *aTedSid, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void TedSid_stop(TedSid *aTedSid);
 
@@ -1306,7 +1308,7 @@ extern "C"
 	float Vic_getBaseSamplerate(Vic *aVic);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Vic_setFilter(Vic *aVic, unsigned int aFilterId, Filter *aFilter);
+	int Vic_setFilter(Vic *aVic, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Vic_stop(Vic *aVic);
 
@@ -1316,7 +1318,7 @@ extern "C"
 	void Vizsn_destroy(Vizsn *aVizsn);
 	Vizsn *Vizsn_create(void);
 	// Set the text to speak. Stops the voices which are playing this source.
-	void Vizsn_setText(Vizsn *aVizsn, const char *aText);
+	int Vizsn_setText(Vizsn *aVizsn, const char *aText);
 	// Set default volume for instances
 	void Vizsn_setVolume(Vizsn *aVizsn, float aVolume);
 	// Set the looping of the instances created from this audio source
@@ -1347,7 +1349,7 @@ extern "C"
 	float Vizsn_getBaseSamplerate(Vizsn *aVizsn);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Vizsn_setFilter(Vizsn *aVizsn, unsigned int aFilterId, Filter *aFilter);
+	int Vizsn_setFilter(Vizsn *aVizsn, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Vizsn_stop(Vizsn *aVizsn);
 
@@ -1406,7 +1408,7 @@ extern "C"
 	float Wav_getBaseSamplerate(Wav *aWav);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void Wav_setFilter(Wav *aWav, unsigned int aFilterId, Filter *aFilter);
+	int Wav_setFilter(Wav *aWav, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void Wav_stop(Wav *aWav);
 
@@ -1471,7 +1473,7 @@ extern "C"
 	float WavStream_getBaseSamplerate(WavStream *aWavStream);
 	// Set filter. Set to NULL to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be
 	// cleared before it is destroyed.
-	void WavStream_setFilter(WavStream *aWavStream, unsigned int aFilterId, Filter *aFilter);
+	int WavStream_setFilter(WavStream *aWavStream, unsigned int aFilterId, Filter *aFilter);
 	// Stop all voices which are playing this audio source
 	void WavStream_stop(WavStream *aWavStream);
 

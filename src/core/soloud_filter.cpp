@@ -25,6 +25,9 @@ freely, subject to the following restrictions:
 #include "soloud_filter.h"
 #include "soloud_error.h"
 #include "soloud_fader.h"
+#include "soloud_internal.h"
+
+#include <new>
 
 namespace SoLoud
 {
@@ -58,21 +61,43 @@ Filter::Filter() {}
 
 Filter::~Filter() {}
 
+FilterInstance *createFilterInstance_internal(Filter &aFilter)
+{
+	FilterInstance *instance = aFilter.createInstance();
+	if (instance && instance->mOutOfMemory)
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+
 FilterInstance::FilterInstance()
 {
 	mNumParams = 0;
 	mParamChanged = 0;
 	mParam = nullptr;
 	mParamFader = nullptr;
+	mOutOfMemory = false;
 }
 
 result FilterInstance::initParams(int aNumParams)
 {
-	mNumParams = aNumParams;
 	delete[] mParam;
 	delete[] mParamFader;
-	mParam = new float[mNumParams];
-	mParamFader = new Fader[mNumParams];
+	mParam = new (std::nothrow) float[aNumParams];
+	mParamFader = new (std::nothrow) Fader[aNumParams];
+	if (!mParam || !mParamFader)
+	{
+		delete[] mParam;
+		delete[] mParamFader;
+		mParam = nullptr;
+		mParamFader = nullptr;
+		mNumParams = 0;
+		mOutOfMemory = true;
+		return OUT_OF_MEMORY;
+	}
+	mNumParams = aNumParams;
 
 	unsigned int i;
 	for (i = 0; i < mNumParams; i++)

@@ -25,6 +25,7 @@ freely, subject to the following restrictions:
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <new>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ freely, subject to the following restrictions:
 #include "dr_wav.h"
 #include "stb_vorbis.h"
 
+#include "soloud_drlib.h"
 #include "soloud_mpg123.h"
 
 #include "soloud_ffmpeg.h"
@@ -96,15 +98,25 @@ WavStreamInstance::WavStreamInstance(WavStream *aParent)
 {
 	if (mParent->mMemFile)
 	{
-		MemoryFile *mf = new MemoryFile();
+		MemoryFile *mf = new (std::nothrow) MemoryFile();
+		if (!mf)
+		{
+			mOutOfMemory = true;
+			return;
+		}
 		mf->openMem(mParent->mMemFile->getMemPtr(), mParent->mMemFile->length(), false, false);
 		mFile.reset(mf);
 	}
 	else if (mParent->mFilename)
 	{
-		auto df = std::make_unique<DiskFile>();
-		if (df->open(mParent->mFilename.get()) != SO_NO_ERROR)
-			return; // it was there when the parent loaded it, but isn't anymore
+		std::unique_ptr<DiskFile> df(new (std::nothrow) DiskFile());
+		const result res = df ? df->open(mParent->mFilename.get()) : OUT_OF_MEMORY;
+		if (res != SO_NO_ERROR)
+		{
+			// otherwise it was there when the parent loaded it, but isn't anymore
+			mOutOfMemory = res == OUT_OF_MEMORY;
+			return;
+		}
 		mFile.reset(df.release());
 	}
 	else if (mParent->mStreamFile)
@@ -121,29 +133,40 @@ WavStreamInstance::WavStreamInstance(WavStream *aParent)
 	switch (mParent->mFiletype)
 	{
 	case WAVSTREAM_WAV: {
-		auto drwavTemp = std::make_unique<drwav>();
-		if (drwav_init(drwavTemp.get(), drlib_read_func, drlib_seek_func, drlib_tell_func, (void *)mFile, nullptr))
+		const auto callbacks = drlibAllocationCallbacks<drwav_allocation_callbacks>(mOutOfMemory);
+		std::unique_ptr<drwav> drwavTemp(new (std::nothrow) drwav());
+		if (!drwavTemp)
+			mOutOfMemory = true;
+		else if (drwav_init(drwavTemp.get(), drlib_read_func, drlib_seek_func, drlib_tell_func, (void *)mFile, &callbacks))
 			mWav = drwavTemp.release();
 	}
 	break;
 	case WAVSTREAM_OGG: {
-		int e;
-		auto stbTemp = std::make_unique<STBDecoder>();
-		if ((stbTemp->vorbis = stb_vorbis_open_file((Soloud_Filehack *)mFile.get(), 0, &e, nullptr)))
+		int e = VORBIS__no_error;
+		std::unique_ptr<STBDecoder> stbTemp(new (std::nothrow) STBDecoder());
+		if (!stbTemp)
+			mOutOfMemory = true;
+		else if ((stbTemp->vorbis = stb_vorbis_open_file((Soloud_Filehack *)mFile.get(), 0, &e, nullptr)))
 			mOgg = stbTemp.release();
+		else
+			mOutOfMemory = e == VORBIS_outofmem;
 	}
 	break;
 	case WAVSTREAM_FLAC: {
-		mFlac = drflac_open(drlib_read_func, drlib_seek_func, drlib_tell_func, (void *)mFile, nullptr);
+		const auto callbacks = drlibAllocationCallbacks<drflac_allocation_callbacks>(mOutOfMemory);
+		mFlac = drflac_open(drlib_read_func, drlib_seek_func, drlib_tell_func, (void *)mFile, &callbacks);
 	}
 	break;
 	case WAVSTREAM_MPG123: {
-		mMpg123 = MPG123::open(mFile);
+		mMpg123 = MPG123::open(mFile, mOutOfMemory);
 	}
 	break;
 	case WAVSTREAM_DRMP3: {
-		auto drmp3Temp = std::make_unique<drmp3>();
-		if (drmp3_init(drmp3Temp.get(), drlib_read_func, drlib_seek_func, drlib_tell_func, nullptr, (void *)mFile, nullptr))
+		const auto callbacks = drlibAllocationCallbacks<drmp3_allocation_callbacks>(mOutOfMemory);
+		std::unique_ptr<drmp3> drmp3Temp(new (std::nothrow) drmp3());
+		if (!drmp3Temp)
+			mOutOfMemory = true;
+		else if (drmp3_init(drmp3Temp.get(), drlib_read_func, drlib_seek_func, drlib_tell_func, nullptr, (void *)mFile, &callbacks))
 		{
 			mDrmp3 = drmp3Temp.release();
 			if (mParent->mMp3SeekPointCount > 0)
@@ -152,7 +175,7 @@ WavStreamInstance::WavStreamInstance(WavStream *aParent)
 	}
 	break;
 	case WAVSTREAM_FFMPEG: {
-		mFfmpeg = FFmpeg::open(mFile);
+		mFfmpeg = FFmpeg::open(mFile, mOutOfMemory);
 	}
 	break;
 	}
@@ -497,10 +520,12 @@ WavStream::~WavStream()
 result WavStream::loadwav(File *fp)
 {
 	fp->seek(0);
+	bool outOfMemory = false;
+	const auto callbacks = drlibAllocationCallbacks<drwav_allocation_callbacks>(outOfMemory);
 	drwav decoder;
 
-	if (!drwav_init(&decoder, drlib_read_func, drlib_seek_func, drlib_tell_func, (void *)fp, nullptr))
-		return FILE_LOAD_FAILED;
+	if (!drwav_init(&decoder, drlib_read_func, drlib_seek_func, drlib_tell_func, (void *)fp, &callbacks))
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	mChannels = decoder.channels;
 	if (mChannels > MAX_CHANNELS)
@@ -519,11 +544,11 @@ result WavStream::loadwav(File *fp)
 result WavStream::loadogg(File *fp)
 {
 	fp->seek(0);
-	int e;
+	int e = VORBIS__no_error;
 	stb_vorbis *v;
 	v = stb_vorbis_open_file((Soloud_Filehack *)fp, 0, &e, nullptr);
 	if (v == nullptr)
-		return FILE_LOAD_FAILED;
+		return e == VORBIS_outofmem ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	stb_vorbis_comment comment = stb_vorbis_get_comment(v);
 	// skip broken "avc[...]"-encoded vorbis files, ffmpeg handles it correctly, stb_vorbis doesn't
@@ -573,10 +598,12 @@ result WavStream::loadogg(File *fp)
 result WavStream::loadflac(File *fp)
 {
 	fp->seek(0);
-	drflac *decoder = drflac_open(drlib_read_func, drlib_seek_func, drlib_tell_func, (void *)fp, nullptr);
+	bool outOfMemory = false;
+	const auto callbacks = drlibAllocationCallbacks<drflac_allocation_callbacks>(outOfMemory);
+	drflac *decoder = drflac_open(drlib_read_func, drlib_seek_func, drlib_tell_func, (void *)fp, &callbacks);
 
 	if (decoder == nullptr)
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	mChannels = decoder->channels;
 	if (mChannels > MAX_CHANNELS)
@@ -595,10 +622,11 @@ result WavStream::loadflac(File *fp)
 result WavStream::loadmpg123(File *fp)
 {
 	fp->seek(0);
-	MPG123::MPG123Decoder *decoder = MPG123::open(fp);
+	bool outOfMemory = false;
+	MPG123::MPG123Decoder *decoder = MPG123::open(fp, outOfMemory);
 
 	if (!decoder)
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	mChannels = MPG123::getChannels(decoder);
 	if (mChannels > MAX_CHANNELS)
@@ -625,9 +653,11 @@ result WavStream::loadmpg123(File *fp)
 result WavStream::loaddrmp3(File *fp)
 {
 	fp->seek(0);
+	bool outOfMemory = false;
+	const auto callbacks = drlibAllocationCallbacks<drmp3_allocation_callbacks>(outOfMemory);
 	drmp3 decoder;
-	if (!drmp3_init(&decoder, drlib_read_func, drlib_seek_func, drlib_tell_func, nullptr, (void *)fp, nullptr))
-		return FILE_LOAD_FAILED;
+	if (!drmp3_init(&decoder, drlib_read_func, drlib_seek_func, drlib_tell_func, nullptr, (void *)fp, &callbacks))
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	mChannels = decoder.channels;
 	if (mChannels > MAX_CHANNELS)
@@ -640,7 +670,7 @@ result WavStream::loaddrmp3(File *fp)
 	if (!samples)
 	{
 		drmp3_uninit(&decoder);
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	// validate by trying to decode a couple (2) frames, so that we can actually report an error and fall back to ffmpeg if it fails
@@ -657,7 +687,7 @@ result WavStream::loaddrmp3(File *fp)
 	if (successful_frames < 2)
 	{
 		drmp3_uninit(&decoder);
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	mBaseSamplerate = (float)decoder.sampleRate;
@@ -675,8 +705,9 @@ result WavStream::loaddrmp3(File *fp)
 	mMp3SeekPointCount = mMp3SeekPointCount < 16 ? 16 : mMp3SeekPointCount;
 	mMp3SeekPointCount = mMp3SeekPointCount > 1000 ? 1000 : mMp3SeekPointCount;
 
-	mMp3SeekPoints = std::make_unique<drmp3_seek_point[]>(mMp3SeekPointCount);
-	if (!drmp3_calculate_seek_points(&decoder, &mMp3SeekPointCount, mMp3SeekPoints.get()))
+	// seeking also works without them, just slower
+	mMp3SeekPoints.reset(new (std::nothrow) drmp3_seek_point[mMp3SeekPointCount]);
+	if (!mMp3SeekPoints || !drmp3_calculate_seek_points(&decoder, &mMp3SeekPointCount, mMp3SeekPoints.get()))
 	{
 		mMp3SeekPoints.reset();
 		mMp3SeekPointCount = 0;
@@ -689,15 +720,16 @@ result WavStream::loaddrmp3(File *fp)
 
 result WavStream::loadffmpeg(File *fp)
 {
+	bool outOfMemory = false;
 	if (!mFFmpegRef)
-		mFFmpegRef = FFmpeg::LibraryRef::acquire();
+		mFFmpegRef = FFmpeg::LibraryRef::acquire(outOfMemory);
 	if (!mFFmpegRef)
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	fp->seek(0);
-	FFmpeg::FFmpegDecoder *decoder = FFmpeg::open(fp);
+	FFmpeg::FFmpegDecoder *decoder = FFmpeg::open(fp, outOfMemory);
 	if (!decoder)
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	mChannels = FFmpeg::getChannels(decoder);
 	if (mChannels > MAX_CHANNELS)
@@ -728,7 +760,9 @@ result WavStream::load(const char *aFilename)
 		return res;
 
 	int len = (int)strlen(aFilename);
-	mFilename = std::make_unique<char[]>(len + 1);
+	mFilename.reset(new (std::nothrow) char[len + 1]);
+	if (!mFilename)
+		return OUT_OF_MEMORY;
 	memcpy(mFilename.get(), aFilename, len);
 	mFilename[len] = 0;
 
@@ -756,7 +790,13 @@ result WavStream::loadMem(const unsigned char *aData, unsigned int aDataLen, boo
 	if (aData == nullptr || aDataLen == 0)
 		return INVALID_PARAMETER;
 
-	MemoryFile *mf = new MemoryFile();
+	MemoryFile *mf = new (std::nothrow) MemoryFile();
+	if (!mf)
+	{
+		if (aTakeOwnership && !aCopy)
+			delete[] aData;
+		return OUT_OF_MEMORY;
+	}
 	result res = mf->openMem(aData, aDataLen, aCopy, aTakeOwnership);
 	if (res != SO_NO_ERROR)
 	{
@@ -820,7 +860,9 @@ result WavStream::loadFileToMem(File *aFile)
 	mSampleCount = 0;
 	mStreamFile = nullptr;
 
-	MemoryFile *mf = new MemoryFile();
+	MemoryFile *mf = new (std::nothrow) MemoryFile();
+	if (!mf)
+		return OUT_OF_MEMORY;
 	result res = mf->openFileToMem(aFile);
 	if (res != SO_NO_ERROR)
 	{
@@ -843,12 +885,11 @@ result WavStream::loadFileToMem(File *aFile)
 
 result WavStream::parse(File *aFile)
 {
-	if (mPreferFFmpeg && loadffmpeg(aFile) == SO_NO_ERROR)
-	{
-		return SO_NO_ERROR;
-	}
-
+	// the next decoder is only tried if the one before couldn't make sense of the file, not if there wasn't enough memory
 	result res = FILE_LOAD_FAILED;
+	if (mPreferFFmpeg && (res = loadffmpeg(aFile)) != FILE_LOAD_FAILED)
+		return res;
+
 	int tag = aFile->read32();
 
 	if (tag == MAKEDWORD('O', 'g', 'g', 'S'))
@@ -863,35 +904,24 @@ result WavStream::parse(File *aFile)
 	{
 		res = loadflac(aFile);
 	}
+	if (res != FILE_LOAD_FAILED)
+		return res;
 
-	if (res != SO_NO_ERROR)
-	{
-		// the MP3 decoders skip anything until something looks like a frame, so they "open" Ogg and FLAC files as noise
-		const bool tryMp3 = tag != MAKEDWORD('O', 'g', 'g', 'S') && tag != MAKEDWORD('f', 'L', 'a', 'C');
-		aFile->seek(0);
-		if (tryMp3 && loadmpg123(aFile) == SO_NO_ERROR)
-		{
-			res = SO_NO_ERROR;
-		}
-		else if (tryMp3 && loaddrmp3(aFile) == SO_NO_ERROR)
-		{
-			res = SO_NO_ERROR;
-		}
-		else if (!mPreferFFmpeg && loadffmpeg(aFile) == SO_NO_ERROR)
-		{
-			res = SO_NO_ERROR;
-		}
-		else
-		{
-			res = FILE_LOAD_FAILED;
-		}
-	}
+	// the MP3 decoders skip anything until something looks like a frame, so they "open" Ogg and FLAC files as noise
+	const bool tryMp3 = tag != MAKEDWORD('O', 'g', 'g', 'S') && tag != MAKEDWORD('f', 'L', 'a', 'C');
+	aFile->seek(0);
+	if (tryMp3 && (res = loadmpg123(aFile)) != FILE_LOAD_FAILED)
+		return res;
+	if (tryMp3 && (res = loaddrmp3(aFile)) != FILE_LOAD_FAILED)
+		return res;
+	if (!mPreferFFmpeg)
+		res = loadffmpeg(aFile);
 	return res;
 }
 
 AudioSourceInstance *WavStream::createInstance()
 {
-	return new WavStreamInstance(this);
+	return new (std::nothrow) WavStreamInstance(this);
 }
 
 double WavStream::getLength()

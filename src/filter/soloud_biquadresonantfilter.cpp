@@ -31,6 +31,7 @@ Phil Burk, Game Programming Gems 3, p. 606
 #include "soloud_error.h"
 
 #include <cmath>
+#include <new>
 namespace SoLoud
 {
 void BiquadResonantFilterInstance::calcBQRParams()
@@ -83,7 +84,8 @@ BiquadResonantFilterInstance::BiquadResonantFilterInstance(BiquadResonantFilter 
 
 	mParent = aParent;
 
-	initParams(4);
+	if (initParams(4) != SO_NO_ERROR)
+		return;
 
 	mParam[RESONANCE] = aParent->mResonance;
 	mParam[FREQUENCY] = aParent->mFrequency;
@@ -214,6 +216,6 @@ BiquadResonantFilter::~BiquadResonantFilter() {}
 
 BiquadResonantFilterInstance *BiquadResonantFilter::createInstance()
 {
-	return new BiquadResonantFilterInstance(this);
+	return new (std::nothrow) BiquadResonantFilterInstance(this);
 }
 } // namespace SoLoud

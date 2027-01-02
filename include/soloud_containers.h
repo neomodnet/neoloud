@@ -41,7 +41,8 @@ public:
 	unsigned int mFloats{0}; // Size of buffer in floats (without padding)
 
 	AlignedFloatBuffer() = default;
-	AlignedFloatBuffer(unsigned int aFloats) { init(aFloats); }
+	// mData stays null if the memory can't be allocated
+	AlignedFloatBuffer(unsigned int aFloats) { (void)init(aFloats); }
 	~AlignedFloatBuffer();
 
 	// Not copy/moveable.
@@ -50,8 +51,10 @@ public:
 	AlignedFloatBuffer(AlignedFloatBuffer &&) = delete;
 	AlignedFloatBuffer &operator=(AlignedFloatBuffer &&) = delete;
 
-	// Allocate and align buffer for specified number of floats
-	result init(unsigned int aFloats);
+	// Allocate and align buffer for specified number of floats, without keeping the contents. If this returns OUT_OF_MEMORY, nothing has changed.
+	[[nodiscard]] result init(unsigned int aFloats);
+
+	void swap(AlignedFloatBuffer &aOther);
 
 	// Clear all data to zero
 	void clear();
@@ -79,8 +82,8 @@ struct InlineFloatArray
 	[[nodiscard]] const float *get() const { return mHeap ? mHeap : mInline; }
 	[[nodiscard]] size_t capacity() const { return mCapacity; }
 
-	// grow-only; newly acquired storage is uninitialized, existing contents are not preserved
-	void ensureCapacity(size_t aFloats);
+	// grow-only; newly acquired storage is uninitialized, existing contents are not preserved (unless this returns OUT_OF_MEMORY)
+	[[nodiscard]] result ensureCapacity(size_t aFloats);
 
 private:
 	// use max (AVX) alignment for inline floats, only check heap allocation alignment dynamically

@@ -934,7 +934,8 @@ static void emitCtor(Output &aOut, const string &aClass, const Method &aCtor, bo
 	string args;
 	emitParams(aClass, aCtor, aEx, headerParams, sourceParams, args);
 	aOut.mHeader += (aEx ? "" : cDoc(aCtor.mDoc, "")) + aClass + " * " + name + "(" + (headerParams.empty() ? "void" : headerParams) + ");\n";
-	aOut.mSource += "void * " + name + "(" + sourceParams + ")\n{\n\treturn (void *)new " + aClass + (args.empty() ? "" : "(" + args + ")") + ";\n}\n\n";
+	aOut.mSource +=
+	    "void * " + name + "(" + sourceParams + ")\n{\n\treturn (void *)new (std::nothrow) " + aClass + (args.empty() ? "" : "(" + args + ")") + ";\n}\n\n";
 }
 
 static void emitMethod(Output &aOut, const string &aClass, const Method &aMethod, bool aEx, bool aIsFree)
@@ -983,8 +984,8 @@ static const char *const gFileHeader = "/* *************************************
 
 static const char *const gApiNotes =
     "/*\n"
-    " * - Objects are created with X_create and destroyed with X_destroy. A source can be played any number of times at once, and destroying it\n"
-    " *   stops it. A filter has to outlive the sources, busses and engines it is set on.\n"
+    " * - Objects are created with X_create and destroyed with X_destroy. X_create returns NULL if there isn't enough memory. A source can be\n"
+    " *   played any number of times at once, and destroying it stops it. A filter has to outlive the sources, busses and engines it is set on.\n"
     " * - A source belongs to one engine at a time: playing it on another one stops it on the first.\n"
     " * - Functions with optional parameters come in two versions: X_y leaves them at the defaults which X_yEx has in its comments.\n"
     " * - Any kind of source can be passed as an AudioSource, and any kind of filter as a Filter.\n"
@@ -1077,7 +1078,7 @@ public abstract class SoloudObject : IDisposable
 
 	internal SoloudObject(IntPtr handle)
 	{
-		mHandle = handle;
+		mHandle = handle != IntPtr.Zero ? handle : throw new OutOfMemoryException();
 	}
 
 	/// <summary>The native object, for calling the C API directly.</summary>
@@ -1452,7 +1453,8 @@ static CsParams csParams(const string &aClass, const string &aFunction, const ve
 			nativeParam = "IntPtr " + name;
 			arg += p.mCast == "*" ? ".Handle" : "?.Handle ?? IntPtr.Zero";
 			if (target == "Filter" && i > 0 && aParam[i - 1].mName == "aFilterId")
-				out.mAfter += "\t\tAttach(" + csParamName(aParam[i - 1].mName) + ", " + name + ");\n";
+				// otherwise, the one before is still in use
+				out.mAfter += "\t\tif (ret == Result.NoError)\n\t\t\tAttach(" + csParamName(aParam[i - 1].mName) + ", " + name + ");\n";
 		}
 		else if (p.mType == target + " **" && !targetValue.empty() && i + 1 < aParam.size() && aParam[i + 1].mType == "unsigned int *")
 		{
@@ -1705,7 +1707,7 @@ static Output generate()
 	              "#ifdef __cplusplus\n"
 	              "extern \"C\" {\n"
 	              "#endif\n";
-	out.mSource = gFileHeader;
+	out.mSource = gFileHeader + string("#include <new>\n\n");
 
 	for (const char *file : gIncludeFile)
 		out.mSource += "#include \"" + string(file) + "\"\n";

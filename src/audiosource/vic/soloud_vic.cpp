@@ -30,6 +30,7 @@ freely, subject to the following restrictions:
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <new>
 
 namespace SoLoud
 {
@@ -160,7 +161,7 @@ unsigned char Vic::getRegister(int reg)
 
 AudioSourceInstance *Vic::createInstance()
 {
-	return new VicInstance(this);
+	return new (std::nothrow) VicInstance(this);
 }
 
 }; // namespace SoLoud

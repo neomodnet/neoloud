@@ -31,6 +31,7 @@ freely, subject to the following restrictions:
 #include <stdlib.h>
 #include <string.h>
 #include <memory> // for unique_ptr
+#include <new>
 
 #include <mpg123.h>
 
@@ -52,18 +53,15 @@ struct MPG123Decoder
 		operator mpg123_handle *() const { return this->get(); }
 	};
 
-	struct CFree
+	// to be called after something failed
+	void checkMemory() const
 	{
-		inline void operator()(void *p) const noexcept { free(p); }
-	};
-	struct TempBuffer : public std::unique_ptr<unsigned char, CFree>
-	{
-		operator unsigned char *() const { return this->get(); }
-	};
+		if (mpg123_errcode(handle) == MPG123_OUT_OF_MEM)
+			*outOfMemory = true;
+	}
 
 	MPG123Handle handle;
-	TempBuffer tempBuffer;
-	size_t tempBufferSize;
+	bool *outOfMemory;
 	long rate;
 	off_t totalFrames;
 	int channels;
@@ -102,15 +100,22 @@ off_t seekCallback(void *handle, off_t offset, int whence)
 }
 } // namespace
 
-MPG123Decoder *open(File *aFile)
+MPG123Decoder *open(File *aFile, bool &aOutOfMemory)
 {
-	auto decoder = std::make_unique<MPG123Decoder>();
-	memset((void *)decoder.get(), 0, sizeof(MPG123Decoder));
+	std::unique_ptr<MPG123Decoder> decoder(new (std::nothrow) MPG123Decoder());
+	if (!decoder)
+	{
+		aOutOfMemory = true;
+		return nullptr;
+	}
+	decoder->outOfMemory = &aOutOfMemory;
 
-	decoder->handle.reset(mpg123_new(nullptr, nullptr));
+	int error = MPG123_OK;
+	decoder->handle.reset(mpg123_new(nullptr, &error));
 
 	if (!decoder->handle)
 	{
+		aOutOfMemory = error == MPG123_OUT_OF_MEM;
 		return nullptr;
 	}
 
@@ -136,6 +141,7 @@ MPG123Decoder *open(File *aFile)
 	// set up custom I/O
 	if (mpg123_replace_reader_handle(decoder->handle, readCallback, seekCallback, nullptr) != MPG123_OK)
 	{
+		decoder->checkMemory();
 		return nullptr;
 	}
 
@@ -144,6 +150,7 @@ MPG123Decoder *open(File *aFile)
 	// open with custom file handle
 	if (mpg123_open_handle(decoder->handle, aFile) != MPG123_OK)
 	{
+		decoder->checkMemory();
 		return nullptr;
 	}
 
@@ -152,6 +159,7 @@ MPG123Decoder *open(File *aFile)
 	int channels = 0, encoding = 0;
 	if (mpg123_getformat(decoder->handle, &rate, &channels, &encoding) != MPG123_OK)
 	{
+		decoder->checkMemory();
 		return nullptr;
 	}
 
@@ -163,6 +171,7 @@ MPG123Decoder *open(File *aFile)
 	if (mpg123_info2(decoder->handle, &frameInfo) != MPG123_OK ||
 	    (frameInfo.layer < 1 || frameInfo.layer > 3 || frameInfo.version < 0 || frameInfo.version > 2 || frameInfo.rate <= 0 || frameInfo.bitrate <= 0))
 	{
+		decoder->checkMemory();
 		return nullptr;
 	}
 
@@ -224,7 +233,10 @@ MPG123Decoder *open(File *aFile)
 	}
 
 	if (decoder->totalFrames <= 0)
+	{
+		decoder->checkMemory();
 		return nullptr;
+	}
 
 	return decoder.release();
 }
@@ -254,24 +266,8 @@ size_t readFrames(MPG123Decoder *aDecoder, size_t aFrameCount, float *aBuffer)
 	size_t done = 0;
 	size_t requiredBytes = aFrameCount * aDecoder->channels * sizeof(float);
 
-	// reuse buffer, resize only when needed
-	if (aDecoder->tempBufferSize < requiredBytes)
-	{
-		unsigned char *tmpAlloc = nullptr;
-		unsigned char *old = aDecoder->tempBuffer.release();
-
-		if (!(tmpAlloc = static_cast<unsigned char *>(realloc(old, requiredBytes))))
-		{
-			aDecoder->tempBuffer.reset(old);
-			return 0; // we are in trouble...
-		}
-
-		aDecoder->tempBuffer.reset(tmpAlloc);
-		aDecoder->tempBufferSize = requiredBytes;
-	}
-
 	// read raw data from mpg123 (always float32 due to MPG123_FORCE_FLOAT)
-	int result = mpg123_read(aDecoder->handle, aDecoder->tempBuffer, requiredBytes, &done);
+	int result = mpg123_read(aDecoder->handle, reinterpret_cast<unsigned char *>(aBuffer), requiredBytes, &done);
 
 	if (result == MPG123_NEW_FORMAT)
 	{
@@ -292,14 +288,12 @@ size_t readFrames(MPG123Decoder *aDecoder, size_t aFrameCount, float *aBuffer)
 		aDecoder->ended = false;
 
 	if (result != MPG123_OK && result != MPG123_DONE)
+	{
+		aDecoder->checkMemory();
 		return 0;
+	}
 
-	// we're forcing float32, so just copy
-	size_t samplesRead = done / sizeof(float);
-	size_t framesRead = samplesRead / aDecoder->channels;
-	memcpy(aBuffer, aDecoder->tempBuffer, done);
-
-	return framesRead;
+	return done / sizeof(float) / aDecoder->channels;
 }
 
 off_t seekToFrame(MPG123Decoder *aDecoder, off_t aFrame)

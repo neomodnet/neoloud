@@ -26,13 +26,15 @@ freely, subject to the following restrictions:
 #include "soloud.h"
 #include "soloud_misc.h"
 #include <string.h>
+#include <new>
 
 namespace SoLoud
 {
 RobotizeFilterInstance::RobotizeFilterInstance(RobotizeFilter *aParent)
 {
 	mParent = aParent;
-	initParams(3);
+	if (initParams(3) != SO_NO_ERROR)
+		return;
 	mParam[FREQ] = aParent->mFreq;
 	mParam[WAVE] = (float)aParent->mWave;
 }
@@ -101,6 +103,6 @@ float RobotizeFilter::getParamMin(unsigned int aParamIndex)
 
 FilterInstance *RobotizeFilter::createInstance()
 {
-	return new RobotizeFilterInstance(this);
+	return new (std::nothrow) RobotizeFilterInstance(this);
 }
 } // namespace SoLoud

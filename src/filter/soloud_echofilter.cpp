@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 #include "soloud_error.h"
 
 #include <cmath>
+#include <new>
 
 namespace SoLoud
 {
@@ -35,7 +36,8 @@ EchoFilterInstance::EchoFilterInstance(EchoFilter *aParent)
 	mBufferLength = 0;
 	mBufferMaxLength = 0;
 	mOffset = 0;
-	initParams(4);
+	if (initParams(4) != SO_NO_ERROR)
+		return;
 	mParam[EchoFilter::DELAY] = aParent->mDelay;
 	mParam[EchoFilter::DECAY] = aParent->mDecay;
 	mParam[EchoFilter::FILTER] = aParent->mFilter;
@@ -48,7 +50,9 @@ void EchoFilterInstance::filter(float *aBuffer, unsigned int aSamples, unsigned 
 	{
 		// We only know channels and sample rate at this point.. not really optimal
 		mBufferMaxLength = (int)std::ceil(mParam[EchoFilter::DELAY] * aSamplerate);
-		mBuffer = new float[mBufferMaxLength * aChannels];
+		mBuffer = new (std::nothrow) float[mBufferMaxLength * aChannels];
+		if (!mBuffer)
+			return;
 		unsigned int i;
 		for (i = 0; i < mBufferMaxLength * aChannels; i++)
 		{
@@ -140,6 +144,6 @@ float EchoFilter::getParamMin(unsigned int aParamIndex)
 
 FilterInstance *EchoFilter::createInstance()
 {
-	return new EchoFilterInstance(this);
+	return new (std::nothrow) EchoFilterInstance(this);
 }
 } // namespace SoLoud

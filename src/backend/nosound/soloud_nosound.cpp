@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 #include "soloud_thread.h"
 
 #include <atomic>
+#include <new>
 
 namespace SoLoud
 {
@@ -82,15 +83,18 @@ static void nosoundCleanup(Soloud *aSoloud)
 
 result nosound_init(Soloud *aSoloud, unsigned int /*aFlags*/, unsigned int aSamplerate, unsigned int aBuffer, unsigned int aChannels)
 {
-	SoLoudNosoundData *data = new SoLoudNosoundData;
+	SoLoudNosoundData *data = new (std::nothrow) SoLoudNosoundData;
+	if (!data)
+		return OUT_OF_MEMORY;
 	aSoloud->mBackendData = data;
 	aSoloud->mBackendCleanupFunc = nosoundCleanup;
 	data->mSamples = aBuffer;
 	data->mSamplerate = aSamplerate;
 	data->mSoloud = aSoloud;
-	data->mBuffer.init(data->mSamples * aChannels);
+	if (data->mBuffer.init(data->mSamples * aChannels) != SO_NO_ERROR ||
+	    aSoloud->postinit_internal(aSamplerate, data->mSamples * aChannels, aChannels) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	data->mRunning = true;
-	aSoloud->postinit_internal(aSamplerate, data->mSamples * aChannels, aChannels);
 	data->mThreadHandle = Thread::createThread(nosoundThread, data);
 	if (nullptr == data->mThreadHandle)
 	{

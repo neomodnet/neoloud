@@ -26,7 +26,7 @@ freely, subject to the following restrictions:
 
 #include <cstdarg>
 #include <stdio.h>
-#include <vector>
+#include <new>
 
 namespace SoLoud
 {
@@ -37,6 +37,24 @@ void *customStdoutUserdata{nullptr};
 
 logFunctionType customStderrFunction{nullptr};
 void *customStderrUserdata{nullptr};
+
+void callCustomFunction(logFunctionType aFunction, void *aUserdata, const char *fmt, va_list aArgs)
+{
+	va_list args_copy;
+	va_copy(args_copy, aArgs);
+
+	// enough for most messages
+	char stackBuffer[256]{};
+	const int len = vsnprintf(stackBuffer, sizeof(stackBuffer), fmt, aArgs);
+	char *heapBuffer = len >= (int)sizeof(stackBuffer) ? new (std::nothrow) char[(size_t)len + 1] : nullptr;
+	if (heapBuffer)
+		vsnprintf(heapBuffer, (size_t)len + 1, fmt, args_copy);
+	va_end(args_copy);
+
+	// cut off if there isn't enough memory for all of it
+	aFunction(heapBuffer ? heapBuffer : stackBuffer, aUserdata);
+	delete[] heapBuffer;
+}
 } // namespace
 
 void setStdoutLogFunction(logFunctionType aCustomStdout, void *aUserdata)
@@ -57,16 +75,7 @@ void logStdout(const char *fmt, ...)
 	va_start(varargs, fmt);
 	if (customStdoutFunction) // DISCLAIMER: I have no idea what I'm doing here.
 	{
-		va_list args_copy;
-		va_copy(args_copy, varargs);
-
-		int len = vsnprintf(nullptr, 0, fmt, varargs); // measure
-
-		std::vector<char> buffer(len + 1);
-		vsnprintf(buffer.data(), buffer.size(), fmt, args_copy);
-
-		va_end(args_copy);
-		customStdoutFunction(buffer.data(), customStdoutUserdata);
+		callCustomFunction(customStdoutFunction, customStdoutUserdata, fmt, varargs);
 	}
 	else
 	{
@@ -81,16 +90,7 @@ void logStderr(const char *fmt, ...)
 	va_start(varargs, fmt);
 	if (customStderrFunction)
 	{
-		va_list args_copy;
-		va_copy(args_copy, varargs);
-
-		int len = vsnprintf(nullptr, 0, fmt, varargs); // measure
-
-		std::vector<char> buffer(len + 1);
-		vsnprintf(buffer.data(), buffer.size(), fmt, args_copy);
-
-		va_end(args_copy);
-		customStderrFunction(buffer.data(), customStderrUserdata);
+		callCustomFunction(customStderrFunction, customStderrUserdata, fmt, varargs);
 	}
 	else
 	{

@@ -28,6 +28,8 @@ freely, subject to the following restrictions:
 
 #include <cmath>
 #include <memory>
+#include <new>
+#include <utility>
 
 // Direct voice operations (no mutexes - called from other functions)
 
@@ -87,7 +89,8 @@ result Soloud::setVoiceTempo_internal(unsigned int aVoice, float aTempo)
 	AudioSourceInstance *voice = mVoice[aVoice];
 	if (!voice->mStretcher && aTempo == 1.0f)
 		return SO_NO_ERROR;
-	engageVoiceTimeStretch_internal(voice);
+	if (engageVoiceTimeStretch_internal(voice, aTempo) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	voice->mStretcher->setTempo(aTempo);
 	settleVoiceTimeStretch_internal(voice);
 	return SO_NO_ERROR;
@@ -105,17 +108,24 @@ result Soloud::setVoicePitchShift_internal(unsigned int aVoice, float aFactor)
 	AudioSourceInstance *voice = mVoice[aVoice];
 	if (!voice->mStretcher && aFactor == 1.0f)
 		return SO_NO_ERROR;
-	engageVoiceTimeStretch_internal(voice);
+	if (engageVoiceTimeStretch_internal(voice) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	voice->mStretcher->setPitch(aFactor);
 	settleVoiceTimeStretch_internal(voice);
 	return SO_NO_ERROR;
 }
 
-void Soloud::engageVoiceTimeStretch_internal(AudioSourceInstance *voice)
+result Soloud::engageVoiceTimeStretch_internal(AudioSourceInstance *voice, float aTempo)
 {
 	SOLOUD_ASSERT(mInsideAudioThreadMutex);
-	if (!voice->mStretcher)
-		voice->mStretcher = std::make_unique<TimeStretcher>(voice->mChannels, voice->mBaseSamplerate);
+	if (voice->mStretcher)
+		return voice->mStretcher->reserve(aTempo) ? SO_NO_ERROR : OUT_OF_MEMORY;
+
+	std::unique_ptr<TimeStretcher> stretcher(new (std::nothrow) TimeStretcher(voice->mChannels, voice->mBaseSamplerate));
+	if (!stretcher || !stretcher->init() || !stretcher->reserve(aTempo))
+		return OUT_OF_MEMORY;
+	voice->mStretcher = std::move(stretcher);
+	return SO_NO_ERROR;
 }
 
 void Soloud::settleVoiceTimeStretch_internal(AudioSourceInstance *voice)

@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 #include "soloud_error.h"
 
 #include <cmath>
+#include <new>
 
 namespace SoLoud
 {
@@ -33,7 +34,8 @@ namespace SoLoud
 WaveShaperFilterInstance::WaveShaperFilterInstance(WaveShaperFilter *aParent)
 {
 	mParent = aParent;
-	initParams(2);
+	if (initParams(2) != SO_NO_ERROR)
+		return;
 	mParam[WaveShaperFilter::AMOUNT] = mParent->mAmount;
 }
 
@@ -105,6 +107,6 @@ WaveShaperFilter::~WaveShaperFilter() {}
 
 WaveShaperFilterInstance *WaveShaperFilter::createInstance()
 {
-	return new WaveShaperFilterInstance(this);
+	return new (std::nothrow) WaveShaperFilterInstance(this);
 }
 } // namespace SoLoud

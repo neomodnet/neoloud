@@ -55,8 +55,9 @@ public:
 	Bus();
 	virtual ~Bus();
 	virtual BusInstance *createInstance();
-	// Set filter. Set to NULL to clear the filter. The filter has to outlive the bus, or be cleared before it is destroyed.
-	virtual void setFilter(unsigned int aFilterId, Filter *aFilter);
+	// Set filter. Set to NULL to clear the filter. The filter has to outlive the bus, or be cleared before it is destroyed. If this fails, the filter
+	// that was set before stays.
+	virtual result setFilter(unsigned int aFilterId, Filter *aFilter);
 	// Play sound through the bus. The bus itself has to be playing already. Returns 0 on failure.
 	handle play(AudioSource &aSound, float aVolume = 1.0f, float aPan = 0.0f, bool aPaused = 0);
 	// Play sound through the bus, delayed in relation to other sounds called via this function.

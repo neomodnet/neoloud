@@ -42,6 +42,20 @@ handle Soloud::play(AudioSource &aSound, float aVolume, float aPan, bool aPaused
 	if (aSound.mSoloud != this)
 		aSound.setSoloud_internal(this);
 	SoLoud::AudioSourceInstance *instance = aSound.createInstance();
+	bool ready = instance && instance->init(aSound, 0) == SO_NO_ERROR;
+	for (int i = 0; ready && i < FILTERS_PER_STREAM; i++)
+	{
+		if (aSound.mFilter[i])
+		{
+			instance->mFilter[i] = createFilterInstance_internal(*aSound.mFilter[i]);
+			ready = instance->mFilter[i] != nullptr;
+		}
+	}
+	if (!ready)
+	{
+		delete instance;
+		return 0;
+	}
 
 	lockAudioMutex_internal();
 	int ch = findFreeVoice_internal();
@@ -59,7 +73,7 @@ handle Soloud::play(AudioSource &aSound, float aVolume, float aPan, bool aPaused
 	mVoice[ch] = instance;
 	mVoice[ch]->mAudioSourceID = aSound.mAudioSourceID;
 	mVoice[ch]->mBusHandle = aBus;
-	mVoice[ch]->init(aSound, mPlayIndex);
+	mVoice[ch]->mPlayIndex = mPlayIndex;
 	m3dData[ch].init(aSound);
 
 	mPlayIndex++;
@@ -93,14 +107,6 @@ handle Soloud::play(AudioSource &aSound, float aVolume, float aPan, bool aPaused
 	}
 
 	setVoiceRelativePlaySpeed_internal(ch, 1);
-
-	for (i = 0; i < FILTERS_PER_STREAM; i++)
-	{
-		if (aSound.mFilter[i])
-		{
-			mVoice[ch]->mFilter[i] = aSound.mFilter[i]->createInstance();
-		}
-	}
 
 	mActiveVoiceDirty = true;
 

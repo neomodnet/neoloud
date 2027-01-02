@@ -146,7 +146,7 @@ void testFFmpegLifetime()
 	}
 
 	std::unique_ptr<SoLoud::AudioSourceInstance> instance{stream.createInstance()};
-	instance->init(stream, 0);
+	CHECK(instance->init(stream, 0) == SoLoud::SO_NO_ERROR);
 
 	std::vector<float> decoded(sine.size());
 	for (size_t i = 0; i < sine.size(); i += chunk)

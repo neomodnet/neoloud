@@ -49,7 +49,7 @@ inline ma_result sl_ma_get_enabled_backends(SL_MA_CONTEXT_INIT_TYPE *pBackends, 
 #include <stdlib.h>
 #include <string.h>
 #include <mutex>
-#include <vector>
+#include <new>
 
 namespace SoLoud
 {
@@ -606,6 +606,12 @@ void convert_device_info(const ma_device_info *pMaInfo, DeviceInfo *pGenericInfo
 	pGenericInfo->nativeDeviceInfo = nullptr;
 }
 
+// the error to return to the application for a failed miniaudio call
+result to_soloud_error(ma_result aResult)
+{
+	return aResult == MA_OUT_OF_MEMORY ? OUT_OF_MEMORY : UNKNOWN_ERROR;
+}
+
 // enumerate the playback devices of an initialized context into the soloud device list
 result enumerate_context_devices(ma_context *pContext, SL_MA_BACKEND_TYPE backend, Soloud *aSoloud)
 {
@@ -614,11 +620,13 @@ result enumerate_context_devices(ma_context *pContext, SL_MA_BACKEND_TYPE backen
 
 	ma_result result = ma_context_get_devices(pContext, &maDevices, &maDeviceCount, nullptr, nullptr);
 	if (result != MA_SUCCESS)
-		return UNKNOWN_ERROR;
+		return to_soloud_error(result);
 
 	// build device list
-	std::vector<DeviceInfo> devices;
-	devices.reserve(maDeviceCount * (1ULL + (backend == SL_MA_BACKEND(wasapi)))); // reserve for worst case (shared + exclusive)
+	aSoloud->mDeviceCount = 0;
+	aSoloud->mDeviceList = new (std::nothrow) DeviceInfo[maDeviceCount * 2ULL]; // the worst case (shared + exclusive)
+	if (!aSoloud->mDeviceList)
+		return OUT_OF_MEMORY;
 	bool defaultSupportsExclusive = false;
 
 	for (ma_uint32 i = 0; i < maDeviceCount; i++)
@@ -647,23 +655,12 @@ result enumerate_context_devices(ma_context *pContext, SL_MA_BACKEND_TYPE backen
 		const ma_device_info *pInfoToUse = hasDetailedInfo ? &detailedInfo : &maDevices[i];
 
 		// always add shared mode entry
-		DeviceInfo sharedDevice;
-		convert_device_info(pInfoToUse, &sharedDevice, ma_share_mode_shared, backend);
-		devices.push_back(sharedDevice);
+		convert_device_info(pInfoToUse, &aSoloud->mDeviceList[aSoloud->mDeviceCount++], ma_share_mode_shared, backend);
 
 		// add exclusive mode entry if supported
 		if (supportsExclusive)
-		{
-			DeviceInfo exclusiveDevice;
-			convert_device_info(pInfoToUse, &exclusiveDevice, ma_share_mode_exclusive, backend);
-			devices.push_back(exclusiveDevice);
-		}
+			convert_device_info(pInfoToUse, &aSoloud->mDeviceList[aSoloud->mDeviceCount++], ma_share_mode_exclusive, backend);
 	}
-
-	// move info to soloud device list
-	aSoloud->mDeviceList = new DeviceInfo[devices.size()];
-	aSoloud->mDeviceCount = static_cast<unsigned int>(devices.size());
-	std::move(devices.begin(), devices.end(), aSoloud->mDeviceList);
 
 	return SO_NO_ERROR;
 }
@@ -733,7 +730,7 @@ result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 		ma_uint32 maDeviceCount = 0;
 		ma_result enumResult = ma_context_get_devices(&data->context, &maDevices, &maDeviceCount, nullptr, nullptr);
 		if (enumResult != MA_SUCCESS)
-			return UNKNOWN_ERROR;
+			return to_soloud_error(enumResult);
 
 		// find device with matching base identifier
 		for (ma_uint32 i = 0; i < maDeviceCount; i++)
@@ -778,7 +775,7 @@ result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 		if (data->maxLogLevel >= MA_LOG_LEVEL_ERROR)
 			SoLoud::logStdout("[MiniAudio ERROR] Failed to initialize new device\n");
 
-		return UNKNOWN_ERROR;
+		return to_soloud_error(result);
 	}
 
 	// check if device configuration changed
@@ -796,7 +793,13 @@ result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 			                  newSampleRate, newChannels, newBufferSize);
 		}
 		// update SoLoud's internal configuration
-		aSoloud->postinit_internal(newSampleRate, newBufferSize, newChannels);
+		if (aSoloud->postinit_internal(newSampleRate, newBufferSize, newChannels) != SO_NO_ERROR)
+		{
+			// the same state as if the device couldn't be opened
+			ma_device_uninit(&data->device);
+			data->deviceInitialized = false;
+			return OUT_OF_MEMORY;
+		}
 	}
 
 	data->latency.reset();
@@ -810,7 +813,7 @@ result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 			if (data->maxLogLevel >= MA_LOG_LEVEL_ERROR)
 				SoLoud::logStdout("[MiniAudio ERROR] Failed to start new device\n");
 
-			return UNKNOWN_ERROR;
+			return to_soloud_error(result);
 		}
 
 		data->deviceValid.store(true);
@@ -845,14 +848,16 @@ result miniaudio_enumerate_devices(Soloud *aSoloud)
 
 	ma_context context{};
 	ma_context_config contextConfig = ma_context_config_init();
-	bool contextInitialized = false;
+	ma_result contextResult = MA_ERROR;
 	if (SL_MA_BACKEND_TYPE userBackend = parse_backend_from_env(); userBackend != SL_MA_BACKEND_UNDEFINED)
 	{
 		std::array<SL_MA_CONTEXT_INIT_TYPE, 1> userBackends{SL_MA_MAKE_CONTEXT_INIT(userBackend)};
-		contextInitialized = (ma_context_init(userBackends.data(), 1, &contextConfig, &context) == MA_SUCCESS);
+		contextResult = ma_context_init(userBackends.data(), 1, &contextConfig, &context);
 	}
-	if (!contextInitialized && ma_context_init(enabledBackends.data(), enabledBackendCount, &contextConfig, &context) != MA_SUCCESS)
-		return UNKNOWN_ERROR;
+	if (contextResult != MA_SUCCESS)
+		contextResult = ma_context_init(enabledBackends.data(), enabledBackendCount, &contextConfig, &context);
+	if (contextResult != MA_SUCCESS)
+		return to_soloud_error(contextResult);
 
 	result res = enumerate_context_devices(&context, SL_MA_CONTEXT_BACKEND(context), aSoloud);
 	ma_context_uninit(&context);
@@ -861,7 +866,9 @@ result miniaudio_enumerate_devices(Soloud *aSoloud)
 
 result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSamplerate, unsigned int aBuffer, unsigned int aChannels)
 {
-	auto *data = new MiniaudioData();
+	auto *data = new (std::nothrow) MiniaudioData();
+	if (!data)
+		return OUT_OF_MEMORY;
 	aSoloud->mBackendData = data;
 	data->soloudInstance = aSoloud;
 
@@ -915,6 +922,7 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 
 	// try each backend individually with shared mode as default
 	bool initialized = false;
+	bool outOfMemory = false;
 	for (size_t i = beginIndex; i < (enabledBackendCount + 1 /* because we put the real elements 1 past the start */) && !initialized; ++i)
 	{
 		SL_MA_CONTEXT_INIT_TYPE backend = enabledBackends[i];
@@ -934,6 +942,7 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 				SoLoud::logStdout("[MiniAudio INFO] Trying backend: %s in %s\n", SL_MA_GET_BACKEND_NAME(backend), modeString);
 
 			result = try_backend(data, backend, initShareMode);
+			outOfMemory |= result == MA_OUT_OF_MEMORY;
 
 			if (result == MA_SUCCESS)
 			{
@@ -975,7 +984,7 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 		delete data;
 		aSoloud->mBackendData = nullptr;
 
-		return UNKNOWN_ERROR; // this will cause soloud to try other backends like SDL3
+		return outOfMemory ? OUT_OF_MEMORY : UNKNOWN_ERROR; // an unknown error will cause soloud to try other backends like SDL3
 	}
 
 	// store current device info
@@ -988,7 +997,11 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 	unsigned int actualBufferSize = data->device.playback.internalPeriodSizeInFrames;
 	unsigned int actualChannels = data->device.playback.channels;
 
-	aSoloud->postinit_internal(actualSampleRate, actualBufferSize, actualChannels);
+	if (aSoloud->postinit_internal(actualSampleRate, actualBufferSize, actualChannels) != SO_NO_ERROR)
+	{
+		soloud_miniaudio_deinit(aSoloud);
+		return OUT_OF_MEMORY;
+	}
 	data->latency.reset();
 	data->soloudInitialized.store(true);
 
@@ -996,7 +1009,7 @@ result miniaudio_init(Soloud *aSoloud, unsigned int aFlags, unsigned int aSample
 	if (result != MA_SUCCESS)
 	{
 		soloud_miniaudio_deinit(aSoloud);
-		return UNKNOWN_ERROR;
+		return to_soloud_error(result);
 	}
 
 	// only now, because other backends are tried if this one fails

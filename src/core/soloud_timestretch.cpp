@@ -36,6 +36,7 @@ freely, subject to the following restrictions:
 #include <cstdint>
 #include <cstring> // the vendored fft.h uses std::memcpy without including it
 #include <limits>
+#include <new>
 #include <random>
 #include "signalsmith-stretch/signalsmith-linear/fft.h"
 #include "signalsmith-stretch/signalsmith-stretch.h"
@@ -51,6 +52,9 @@ unsigned int frames(double aSeconds, float aSamplerate)
 {
 	return (unsigned int)std::lround(aSeconds * aSamplerate);
 }
+
+// past this, a buffer's size in frames would not fit into the types used for it
+constexpr double MAX_BUFFER_FRAMES = 1 << 24;
 
 unsigned int nextPowerOfTwo(unsigned int aValue)
 {
@@ -132,9 +136,10 @@ public:
 class TimeStretcher::PhaseVocoderEngine final : public TimeStretcher::Engine
 {
 public:
-	PhaseVocoderEngine(unsigned int aChannels, float aSamplerate)
+	// this allocates everything, returns false if there isn't enough memory
+	[[nodiscard]] bool init(unsigned int aChannels, float aSamplerate)
 	{
-		mStretch.configure((int)aChannels, (int)(aSamplerate * BLOCK_SECONDS), (int)(aSamplerate * INTERVAL_SECONDS), /*splitComputation=*/true);
+		return mStretch.configure((int)aChannels, (int)(aSamplerate * BLOCK_SECONDS), (int)(aSamplerate * INTERVAL_SECONDS), /*splitComputation=*/true);
 	}
 	[[nodiscard]] unsigned int primeLength(double aTempo) const override { return (unsigned int)mStretch.outputSeekLength((float)aTempo); }
 	void prime(float **aChannels, unsigned int aFrames) override { mStretch.outputSeek(aChannels, (int)aFrames); }
@@ -155,14 +160,18 @@ private:
 // between seams is the source's own waveform. The sequence holding an onset is played 1:1 and placed so that the onset lands on its nominal
 // output time, its start searched the same way within a small slack of that; onsets come from the detector, and from the loop wraps and the
 // end the stage announces. Sequences are scheduled on the engine's own output timeline, so the output doesn't depend on how it is pulled.
-// Everything is allocated in the constructor, except that the source ring grows when the tempo rises past what it was sized for.
+// Everything is allocated by the constructor and init(), except for the source ring, which reserve() sizes for the tempos to come.
 class TimeStretcher::WsolaEngine final : public TimeStretcher::Engine
 {
 public:
 	WsolaEngine(unsigned int aChannels, float aSamplerate);
+	// returns false if there isn't enough memory
+	[[nodiscard]] bool init();
+	// grows the source ring to what aTempo needs, returns false and changes nothing if there isn't enough memory
+	[[nodiscard]] bool reserve(double aTempo);
 	[[nodiscard]] unsigned int primeLength(double aTempo) const override { return lookahead(aTempo); }
 	void prime(float **aChannels, unsigned int aFrames) override;
-	void setTempo(double aTempo) override;
+	void setTempo(double aTempo) override { mTempo = aTempo; }
 	void setPitch(float /*aPitch*/) override {} // never primed with a pitch shift
 	void process(float **aInputs, unsigned int aIn, float **aOutputs, unsigned int aOut) override;
 	// the frames between what was pulled and the next sequence's start are complete and keep the tempo they were made at
@@ -222,7 +231,6 @@ private:
 	[[nodiscard]] unsigned int lookahead(double aTempo) const;
 	[[nodiscard]] unsigned int retention(double aTempo) const;
 	[[nodiscard]] unsigned int detectorDelay() const { return mWindow + (PEAK_FRAMES + 1) * mAnalysisHop; }
-	void resizeRing(double aTempo);
 	[[nodiscard]] float *ring(unsigned int aChannel) { return lane(mRing, aChannel, mRingFrames); }
 	[[nodiscard]] size_t ringSlot(idx aIndex) const { return (size_t)(aIndex & (mRingFrames - 1)); }
 	[[nodiscard]] size_t outSlot(idx aIndex) const { return (size_t)(aIndex & (mOutFrames - 1)); }
@@ -281,9 +289,9 @@ private:
 	const unsigned int mBins;
 	AlignedFloatBuffer mHann;
 	AlignedFloatBuffer mFrame;
-	AlignedFloatBuffer mSpectrum;                 // real parts, then imaginary parts
-	AlignedFloatBuffer mLogMagnitude;             // the last three frames
-	signalsmith::linear::Pow2RealFFT<float> mFft; // allocates its tables when constructed
+	AlignedFloatBuffer mSpectrum;     // real parts, then imaginary parts
+	AlignedFloatBuffer mLogMagnitude; // the last three frames
+	signalsmith::linear::Pow2RealFFT<float> mFft;
 	std::array<double, FLUX_FRAMES> mFlux{};
 	idx mAnalysed = 0;        // STFT frames analysed
 	double mScale = 0.0;      // the flux's recent maximum
@@ -327,7 +335,6 @@ TimeStretcher::WsolaEngine::WsolaEngine(unsigned int aChannels, float aSamplerat
       mFrame(mWindow),
       mSpectrum(mWindow),
       mLogMagnitude(3 * mBins),
-      mFft(mWindow),
       mScaleDecay(std::exp(-(double)mAnalysisHop / (aSamplerate * SCALE_SECONDS))),
       mEnvelopeFrames(frames(ENVELOPE_SECONDS, aSamplerate)),
       mSlopeFrames(frames(SLOPE_SECONDS, aSamplerate)),
@@ -339,6 +346,19 @@ TimeStretcher::WsolaEngine::WsolaEngine(unsigned int aChannels, float aSamplerat
       mScore(2 * (unsigned int)mHalfSeek + 1),
       mEnergy(2 * (unsigned int)mHalfSeek + 1)
 {
+}
+
+bool TimeStretcher::WsolaEngine::init()
+{
+	for (const AlignedFloatBuffer *buffer :
+	     {&mFadeIn, &mFadeOut, &mOut, &mHann, &mFrame, &mSpectrum, &mLogMagnitude, &mMono, &mEnvelope, &mSearch, &mReference, &mScore, &mEnergy})
+	{
+		if (!buffer->mData)
+			return false;
+	}
+	if (!mFft.resize(mWindow))
+		return false;
+
 	mLogMagnitude.clear();
 	for (unsigned int j = 0; j < mOverlap; j++)
 	{
@@ -348,7 +368,7 @@ TimeStretcher::WsolaEngine::WsolaEngine(unsigned int aChannels, float aSamplerat
 	}
 	for (unsigned int i = 0; i < mWindow; i++)
 		mHann.mData[i] = (float)(0.5 - 0.5 * std::cos(2.0 * M_PI * i / mWindow));
-	resizeRing(mTempo);
+	return reserve(mTempo);
 }
 
 unsigned int TimeStretcher::WsolaEngine::lookahead(double aTempo) const
@@ -368,26 +388,22 @@ unsigned int TimeStretcher::WsolaEngine::retention(double aTempo) const
 	return (unsigned int)std::ceil((double)mHalfSeek + std::max(0.0, aTempo - 1.0) * (double)(mPreMax + mPost) + aTempo * (double)mMaxLength) + LOOKAHEAD_SLACK;
 }
 
-void TimeStretcher::WsolaEngine::resizeRing(double aTempo)
+bool TimeStretcher::WsolaEngine::reserve(double aTempo)
 {
 	// what a produce() can leave in the ring: the retention, the lookahead twice over (a raised tempo's is fed on top of what is there) and a
 	// mix chunk's worth of source
 	const unsigned int needed = nextPowerOfTwo(retention(aTempo) + 2 * lookahead(aTempo) + (unsigned int)std::ceil(aTempo * SAMPLE_GRANULARITY));
 	if (needed <= mRingFrames)
-		return;
-	const unsigned int oldFrames = mRingFrames;
-	mRingFrames = needed;
-	if (oldFrames == 0)
-	{
-		mRing.init(needed * mChannels);
-		return;
-	}
-	const AlignedFloatBuffer old(oldFrames * mChannels);
-	memcpy(old.mData, mRing.mData, (size_t)oldFrames * mChannels * sizeof(float));
-	mRing.init(needed * mChannels);
+		return true;
+	AlignedFloatBuffer bigger(needed * mChannels);
+	if (!bigger.mData)
+		return false;
 	for (unsigned int ch = 0; ch < mChannels; ch++)
-		for (idx i = std::max(mFed - oldFrames, idx(0)); i < mFed; i++)
-			ring(ch)[ringSlot(i)] = lane(old, ch, oldFrames)[(size_t)(i & (oldFrames - 1))];
+		for (idx i = std::max(mFed - mRingFrames, idx(0)); i < mFed; i++)
+			lane(bigger, ch, needed)[(size_t)(i & (needed - 1))] = ring(ch)[ringSlot(i)];
+	mRing.swap(bigger);
+	mRingFrames = needed;
+	return true;
 }
 
 float TimeStretcher::WsolaEngine::sourceAt(unsigned int aChannel, idx aIndex) const
@@ -424,12 +440,6 @@ void TimeStretcher::WsolaEngine::prime(float **aChannels, unsigned int aFrames)
 	mFlux.fill(0.0);
 	mLogMagnitude.clear();
 	feed(aChannels, aFrames);
-}
-
-void TimeStretcher::WsolaEngine::setTempo(double aTempo)
-{
-	mTempo = aTempo;
-	resizeRing(aTempo);
 }
 
 unsigned int TimeStretcher::WsolaEngine::inputDeficit() const
@@ -747,22 +757,30 @@ void TimeStretcher::WsolaEngine::write(idx aStart, idx aSource, idx aLength, boo
 }
 
 TimeStretcher::TimeStretcher(unsigned int aChannels, float aSamplerate)
-    : mPhaseVocoder(std::make_unique<PhaseVocoderEngine>(aChannels, aSamplerate)),
-      mWsola(std::make_unique<WsolaEngine>(aChannels, aSamplerate)),
+    : mPhaseVocoder(new (std::nothrow) PhaseVocoderEngine()),
+      mWsola(new (std::nothrow) WsolaEngine(aChannels, aSamplerate)),
       mChannels(aChannels),
-      mInput(2 * READ_CHUNK * aChannels),
-      mPrime(primeLength() * aChannels)
+      mSamplerate(aSamplerate),
+      mInput(2 * READ_CHUNK * aChannels)
 {
-	// prime the phase vocoder with silence once here, so that the buffers the library sizes on its first priming are allocated off the audio
-	// thread
-	mPrime.clear();
-	float *channels[MAX_CHANNELS];
-	for (unsigned int ch = 0; ch < aChannels; ch++)
-		channels[ch] = mPrime.mData + (size_t)ch * primeLength();
-	mPhaseVocoder->prime(channels, primeLength());
 }
 
 TimeStretcher::~TimeStretcher() = default;
+
+bool TimeStretcher::init()
+{
+	return mPhaseVocoder && mWsola && mInput.mData && mPhaseVocoder->init(mChannels, mSamplerate) && mWsola->init() && reserve(mTempo);
+}
+
+bool TimeStretcher::reserve(double aTempo)
+{
+	// everything that depends on the tempo is at most this long, give or take a few seconds
+	if (aTempo * mSamplerate > MAX_BUFFER_FRAMES)
+		return false;
+	// for both engines, because the pitch decides which one is used
+	const unsigned int prime = std::max(mPhaseVocoder->primeLength(aTempo), mWsola->primeLength(aTempo)) * mChannels;
+	return mWsola->reserve(aTempo) && (mPrime.mFloats >= prime || mPrime.init(prime) == SO_NO_ERROR);
+}
 
 TimeStretcher::Engine *TimeStretcher::wantedEngine() const
 {
@@ -791,9 +809,6 @@ void TimeStretcher::setTempo(double aTempo)
 		addSegment(mProduced + (double)mEngine->outputLatency(), aTempo);
 	mPhaseVocoder->setTempo(aTempo);
 	mWsola->setTempo(aTempo);
-	// the priming buffer grows with the tempo; grow it here, off the audio thread that primes (unless a fader set the tempo)
-	if (mPrime.mFloats < primeLength() * mChannels)
-		mPrime.init(primeLength() * mChannels);
 }
 
 void TimeStretcher::setPitch(float aPitch)
@@ -801,8 +816,6 @@ void TimeStretcher::setPitch(float aPitch)
 	mPitch = aPitch;
 	mPhaseVocoder->setPitch(aPitch);
 	mWsola->setPitch(aPitch);
-	if (mPrime.mFloats < primeLength() * mChannels)
-		mPrime.init(primeLength() * mChannels);
 }
 
 void TimeStretcher::addSegment(double aStart, double aTempo)

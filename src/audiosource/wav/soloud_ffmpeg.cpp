@@ -25,6 +25,8 @@ freely, subject to the following restrictions:
 #if defined(WITH_FFMPEG)
 
 #include <algorithm>
+#include <errno.h>
+#include <new>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -84,6 +86,22 @@ struct FFmpegDecoder
 
 	bool endOfStream;
 	bool seekable;
+	bool *outOfMemory;
+
+	// checks what an FFmpeg function returned, returns whether it succeeded
+	bool succeeded(int ret) const
+	{
+		if (ret == AVERROR(ENOMEM))
+			*outOfMemory = true;
+		return ret >= 0;
+	}
+	// the same for the ones that allocate something
+	bool allocated(const void *data) const
+	{
+		if (!data)
+			*outOfMemory = true;
+		return data != nullptr;
+	}
 };
 
 static int ffmpeg_read_func(void *opaque, unsigned char *buf, int buf_size)
@@ -154,11 +172,11 @@ static bool decodeNextFrame(FFmpegDecoder *decoder)
 	while (true)
 	{
 		int ret = av_read_frame(decoder->formatContext, decoder->packet);
-		if (ret < 0)
+		if (!decoder->succeeded(ret))
 		{
 			// flush decoder at end of stream
 			avcodec_send_packet(decoder->codecContext, nullptr);
-			if (avcodec_receive_frame(decoder->codecContext, decoder->frame) >= 0)
+			if (decoder->succeeded(avcodec_receive_frame(decoder->codecContext, decoder->frame)))
 			{
 				// store frame pts if available
 				if (decoder->frame->pts != AV_NOPTS_VALUE)
@@ -179,11 +197,11 @@ static bool decodeNextFrame(FFmpegDecoder *decoder)
 			continue;
 		}
 
-		if (avcodec_send_packet(decoder->codecContext, decoder->packet) >= 0)
+		if (decoder->succeeded(avcodec_send_packet(decoder->codecContext, decoder->packet)))
 		{
 			av_packet_unref(decoder->packet);
 
-			if (avcodec_receive_frame(decoder->codecContext, decoder->frame) >= 0)
+			if (decoder->succeeded(avcodec_receive_frame(decoder->codecContext, decoder->frame)))
 			{
 				// store frame pts if available
 				if (decoder->frame->pts != AV_NOPTS_VALUE)
@@ -214,8 +232,17 @@ static void convertFrameToBuffer(FFmpegDecoder *decoder)
 	unsigned int requiredSize = samples * channels;
 	if (decoder->frameBufferSize < requiredSize)
 	{
+		float *frameBuffer = new (std::nothrow) float[requiredSize];
+		if (!decoder->allocated(frameBuffer))
+		{
+			// nothing can be decoded anymore
+			decoder->frameBufferOffset = 0;
+			decoder->frameBufferValidSamples = 0;
+			decoder->endOfStream = true;
+			return;
+		}
 		delete[] decoder->frameBuffer;
-		decoder->frameBuffer = new float[requiredSize];
+		decoder->frameBuffer = frameBuffer;
 		decoder->frameBufferSize = requiredSize;
 	}
 
@@ -273,10 +300,15 @@ static void convertFrameToBuffer(FFmpegDecoder *decoder)
 	decoder->frameBufferOffset = 0;
 }
 
-FFmpegDecoder *open(File *aFile, bool oneshot)
+FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot)
 {
-	auto *decoder = new FFmpegDecoder();
-	memset((void *)decoder, 0, sizeof(FFmpegDecoder));
+	auto *decoder = new (std::nothrow) FFmpegDecoder();
+	if (!decoder)
+	{
+		aOutOfMemory = true;
+		return nullptr;
+	}
+	decoder->outOfMemory = &aOutOfMemory;
 
 	AVStream *stream = nullptr;
 	AVCodecParameters *codecpar = nullptr;
@@ -287,20 +319,22 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 	unsigned int encoderDelaySamples = 0;
 
 	// setup io context
-	decoder->ioContext = new FFmpegIOContext();
+	decoder->ioContext = new (std::nothrow) FFmpegIOContext();
+	if (!decoder->allocated(decoder->ioContext))
+		goto cleanup;
 	decoder->ioContext->file = aFile;
 	decoder->ioContext->pos = 0;
 
 	decoder->ioBuffer = (unsigned char *)av_malloc(IO_BUFFER_SIZE);
-	if (!decoder->ioBuffer)
+	if (!decoder->allocated(decoder->ioBuffer))
 		goto cleanup;
 
 	decoder->avioContext = avio_alloc_context(decoder->ioBuffer, IO_BUFFER_SIZE, 0, decoder->ioContext, ffmpeg_read_func, nullptr, ffmpeg_seek_func);
-	if (!decoder->avioContext)
+	if (!decoder->allocated(decoder->avioContext))
 		goto cleanup;
 
 	decoder->formatContext = avformat_alloc_context();
-	if (!decoder->formatContext)
+	if (!decoder->allocated(decoder->formatContext))
 		goto cleanup;
 
 	decoder->formatContext->pb = decoder->avioContext;
@@ -312,14 +346,14 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 		av_dict_set(&format_opts, "accurate_seek", "1", 0);
 	}
 
-	if (avformat_open_input(&decoder->formatContext, nullptr, nullptr, &format_opts) < 0)
+	if (!decoder->succeeded(avformat_open_input(&decoder->formatContext, nullptr, nullptr, &format_opts)))
 	{
 		av_dict_free(&format_opts);
 		goto cleanup;
 	}
 	av_dict_free(&format_opts);
 
-	if (avformat_find_stream_info(decoder->formatContext, nullptr) < 0)
+	if (!decoder->succeeded(avformat_find_stream_info(decoder->formatContext, nullptr)))
 		goto cleanup;
 
 	// find audio stream
@@ -344,10 +378,10 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 		goto cleanup;
 
 	decoder->codecContext = avcodec_alloc_context3(codec);
-	if (!decoder->codecContext)
+	if (!decoder->allocated(decoder->codecContext))
 		goto cleanup;
 
-	if (avcodec_parameters_to_context(decoder->codecContext, codecpar) < 0)
+	if (!decoder->succeeded(avcodec_parameters_to_context(decoder->codecContext, codecpar)))
 		goto cleanup;
 
 	decoder->codecContext->pkt_timebase = stream->time_base;
@@ -357,7 +391,7 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 	if (codec->capabilities & AV_CODEC_CAP_VARIABLE_FRAME_SIZE)
 		decoder->codecContext->flags2 |= AV_CODEC_FLAG2_CHUNKS;
 
-	if (avcodec_open2(decoder->codecContext, codec, nullptr) < 0)
+	if (!decoder->succeeded(avcodec_open2(decoder->codecContext, codec, nullptr)))
 		goto cleanup;
 
 	// setup resampler if needed (must check codecContext->sample_fmt, not codecpar->format,
@@ -365,10 +399,10 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 	if (decoder->codecContext->sample_fmt != AV_SAMPLE_FMT_FLTP)
 	{
 		decoder->swrContext = swr_alloc();
-		if (!decoder->swrContext)
+		if (!decoder->allocated(decoder->swrContext))
 			goto cleanup;
 
-		if (av_channel_layout_copy(&decoder->channelLayout, &codecpar->ch_layout) < 0)
+		if (!decoder->succeeded(av_channel_layout_copy(&decoder->channelLayout, &codecpar->ch_layout)))
 			goto cleanup;
 
 		if (decoder->channelLayout.nb_channels == 0)
@@ -384,12 +418,12 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 		av_opt_set_sample_fmt(decoder->swrContext, "in_sample_fmt", decoder->codecContext->sample_fmt, 0);
 		av_opt_set_sample_fmt(decoder->swrContext, "out_sample_fmt", AV_SAMPLE_FMT_FLTP, 0);
 
-		if (swr_init(decoder->swrContext) < 0)
+		if (!decoder->succeeded(swr_init(decoder->swrContext)))
 			goto cleanup;
 	}
 	else
 	{
-		if (av_channel_layout_copy(&decoder->channelLayout, &codecpar->ch_layout) < 0)
+		if (!decoder->succeeded(av_channel_layout_copy(&decoder->channelLayout, &codecpar->ch_layout)))
 			goto cleanup;
 
 		if (decoder->channelLayout.nb_channels == 0)
@@ -401,7 +435,7 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 
 	decoder->frame = av_frame_alloc();
 	decoder->packet = av_packet_alloc();
-	if (!decoder->frame || !decoder->packet)
+	if (!decoder->allocated(decoder->frame) || !decoder->allocated(decoder->packet))
 		goto cleanup;
 
 	if (decoder->channelLayout.nb_channels <= 0 || decoder->channelLayout.nb_channels > MAX_CHANNELS)
@@ -451,6 +485,9 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 #endif
 		goto cleanup;
 	}
+
+	if (aOutOfMemory)
+		goto cleanup;
 
 	return decoder;
 
@@ -581,10 +618,7 @@ bool seekToFrame(FFmpegDecoder *decoder, unsigned long long frameIndex)
 		SoLoud::logStdout("ffmpeg: skipping forward %llu frames to reach target\n", framesToSkip);
 #endif
 
-		// temporary buffer for discarded audio
-		float *tempBuffer = new float[framesToSkip * decoder->channels];
-		unsigned long long framesRead = readFrames(decoder, framesToSkip, tempBuffer);
-		delete[] tempBuffer;
+		unsigned long long framesRead = readFrames(decoder, framesToSkip, nullptr);
 
 		if (framesRead != framesToSkip)
 		{
@@ -635,7 +669,7 @@ unsigned long long readFrames(FFmpegDecoder *decoder, unsigned long long framesT
 			if (toCopy > 0)
 			{
 				// copy frame data in planar format
-				for (unsigned int ch = 0; ch < channels; ch++)
+				for (unsigned int ch = 0; buffer && ch < channels; ch++)
 				{
 					float *src = decoder->frameBuffer + ch * decoder->frameBufferValidSamples + decoder->frameBufferOffset;
 					float *dst = buffer + ch * framesToRead + framesRead;
@@ -664,9 +698,10 @@ unsigned long long readFrames(FFmpegDecoder *decoder, unsigned long long framesT
 result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsigned int *aChannels, float *aSampleRate)
 {
 	constexpr bool oneshot = true;
-	FFmpegDecoder *decoder = open(aFile, oneshot);
+	bool outOfMemory = false;
+	FFmpegDecoder *decoder = open(aFile, outOfMemory, oneshot);
 	if (!decoder)
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 
 	*aChannels = getChannels(decoder);
 	*aSampleRate = (float)getSampleRate(decoder);
@@ -679,7 +714,13 @@ result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsi
 	}
 
 	*aSampleCount = (unsigned int)totalFrames;
-	*aData = new float[totalFrames * (*aChannels)];
+	// the number of frames has 32 bits, so this can only overflow if size_t does too
+	*aData = totalFrames <= SIZE_MAX / sizeof(float) / *aChannels ? new (std::nothrow) float[(size_t)totalFrames * *aChannels] : nullptr;
+	if (!*aData)
+	{
+		close(decoder);
+		return OUT_OF_MEMORY;
+	}
 
 	unsigned long long framesRead = readFrames(decoder, totalFrames, *aData);
 	close(decoder);
@@ -688,7 +729,7 @@ result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsi
 	{
 		delete[] *aData;
 		*aData = nullptr;
-		return FILE_LOAD_FAILED;
+		return outOfMemory ? OUT_OF_MEMORY : FILE_LOAD_FAILED;
 	}
 
 	return SO_NO_ERROR;

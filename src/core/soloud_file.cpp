@@ -29,8 +29,11 @@ distribution.
 #include "soloud_file.h"
 #include "soloud_error.h"
 
+#include <errno.h>
+#include <new>
 #include <stdio.h>
 #include <string.h>
+#include <utility>
 
 #ifdef WINDOWS_VERSION
 #include <windows.h>
@@ -135,10 +138,16 @@ DiskFile::DiskFile(const char *aFilename)
 	open(aFilename);
 }
 
-static FILE *openWithConversion(const char *const aFilename, char *&aFilenameOut)
+// Opens aFilename, and puts a copy of it into aFilenameOut. Doesn't change either of them if it fails.
+static result openWithConversion(const char *const aFilename, FILE *&aFileOut, std::unique_ptr<char[]> &aFilenameOut)
 {
 	SOLOUD_ASSERT(aFilename);
-	SOLOUD_ASSERT(!aFilenameOut);
+
+	const size_t size = strlen(aFilename) + 1;
+	std::unique_ptr<char[]> filename(new (std::nothrow) char[size]);
+	if (!filename)
+		return OUT_OF_MEMORY;
+	memcpy(filename.get(), aFilename, size);
 
 	FILE *out = nullptr;
 	// On Windows, convert to wide char internally to avoid failing on Unicode filenames.
@@ -146,7 +155,9 @@ static FILE *openWithConversion(const char *const aFilename, char *&aFilenameOut
 	const int wideFilenameLen = MultiByteToWideChar(CP_UTF8, 0, aFilename, -1, nullptr, 0);
 	if (wideFilenameLen > 0)
 	{
-		std::unique_ptr<wchar_t[]> wideFilename = std::make_unique_for_overwrite<wchar_t[]>(wideFilenameLen);
+		std::unique_ptr<wchar_t[]> wideFilename(new (std::nothrow) wchar_t[wideFilenameLen]);
+		if (!wideFilename)
+			return OUT_OF_MEMORY;
 		if (MultiByteToWideChar(CP_UTF8, 0, aFilename, -1, wideFilename.get(), wideFilenameLen) != 0)
 		{
 			out = _wfopen(wideFilename.get(), L"rb");
@@ -157,17 +168,12 @@ static FILE *openWithConversion(const char *const aFilename, char *&aFilenameOut
 	{
 		out = fopen(aFilename, "rb");
 	}
+	if (!out)
+		return errno == ENOMEM ? OUT_OF_MEMORY : FILE_NOT_FOUND;
 
-	// If we opened the file, then put a new copy of the filename into aFilenameOut
-	if (out)
-	{
-		const size_t len = strlen(aFilename);
-		aFilenameOut = new char[len + 1];
-		memcpy(aFilenameOut, aFilename, len);
-		aFilenameOut[len] = '\0';
-	}
-
-	return out;
+	aFileOut = out;
+	aFilenameOut = std::move(filename);
+	return SO_NO_ERROR;
 }
 
 DiskFile::DiskFile(const File &other)
@@ -178,12 +184,7 @@ DiskFile::DiskFile(const File &other)
 	if (!other.getFileName())
 		return;
 
-	char *tempName = nullptr;
-	mFileHandle = openWithConversion(other.getFileName(), tempName);
-	if (!mFileHandle)
-		return;
-
-	mFileName.reset(tempName);
+	(void)openWithConversion(other.getFileName(), mFileHandle, mFileName);
 }
 
 DiskFile::DiskFile(const DiskFile &other)
@@ -194,12 +195,7 @@ DiskFile::DiskFile(const DiskFile &other)
 	if (!other.mFileName)
 		return;
 
-	char *tempName = nullptr;
-	mFileHandle = openWithConversion(other.mFileName.get(), tempName);
-	if (!mFileHandle)
-		return;
-
-	mFileName.reset(tempName);
+	(void)openWithConversion(other.mFileName.get(), mFileHandle, mFileName);
 }
 
 DiskFile &DiskFile::operator=(const DiskFile &other)
@@ -213,21 +209,9 @@ DiskFile &DiskFile::operator=(const DiskFile &other)
 	mFileHandle = nullptr;
 	mFileName.reset();
 
-	if (!other.mFileName)
-	{
-		mLength = (unsigned int)-1;
-		return *this;
-	}
+	if (other.mFileName)
+		(void)openWithConversion(other.mFileName.get(), mFileHandle, mFileName);
 
-	char *tempName = nullptr;
-	mFileHandle = openWithConversion(other.mFileName.get(), tempName);
-	if (!mFileHandle)
-	{
-		mLength = (unsigned int)-1;
-		return *this;
-	}
-
-	mFileName.reset(tempName);
 	mLength = (unsigned int)-1; // Re-cache on next length() call
 	return *this;
 }
@@ -265,14 +249,7 @@ result DiskFile::open(const char *aFilename)
 	if (!aFilename)
 		return INVALID_PARAMETER;
 
-	char *tempName = nullptr;
-	mFileHandle = openWithConversion(aFilename, tempName);
-	if (!mFileHandle)
-		return FILE_NOT_FOUND;
-
-	mFileName.reset(tempName);
-
-	return SO_NO_ERROR;
+	return openWithConversion(aFilename, mFileHandle, mFileName);
 }
 
 bool DiskFile::eof()
@@ -307,6 +284,22 @@ MemoryFile::~MemoryFile()
 		delete[] mDataPtr;
 }
 
+result MemoryFile::copyData(const unsigned char *aData)
+{
+	unsigned char *data = new (std::nothrow) unsigned char[mLength];
+	if (data && aData)
+		memcpy(data, aData, mLength);
+	mDataPtr = data;
+	mDataOwned = data != nullptr;
+	if (!data)
+	{
+		mLength = 0;
+		mOffset = 0;
+		return OUT_OF_MEMORY;
+	}
+	return SO_NO_ERROR;
+}
+
 MemoryFile::MemoryFile(const MemoryFile &other)
     : File(other),
       mOffset(other.mOffset),
@@ -315,9 +308,7 @@ MemoryFile::MemoryFile(const MemoryFile &other)
 	if (other.mDataOwned && other.mDataPtr)
 	{
 		// Deep copy owned data
-		unsigned char *newData = new unsigned char[mLength];
-		memcpy(newData, other.mDataPtr, mLength);
-		mDataPtr = newData;
+		copyData(other.mDataPtr);
 	}
 	else
 	{
@@ -341,9 +332,7 @@ MemoryFile &MemoryFile::operator=(const MemoryFile &other)
 
 	if (other.mDataOwned && other.mDataPtr)
 	{
-		unsigned char *newData = new unsigned char[mLength];
-		memcpy(newData, other.mDataPtr, mLength);
-		mDataPtr = newData;
+		copyData(other.mDataPtr);
 	}
 	else
 	{
@@ -400,12 +389,7 @@ result MemoryFile::openMem(const unsigned char *aData, unsigned int aDataLength,
 	mLength = aDataLength;
 
 	if (aCopy)
-	{
-		mDataOwned = true;
-		mDataPtr = new unsigned char[aDataLength];
-		memcpy((void *)mDataPtr, aData, aDataLength);
-		return SO_NO_ERROR;
-	}
+		return copyData(aData);
 
 	mDataPtr = aData;
 	mDataOwned = aTakeOwnership;
@@ -427,9 +411,9 @@ result MemoryFile::openToMem(const char *aFile)
 		return res;
 
 	mLength = df.length();
-	mDataPtr = new unsigned char[mLength];
+	if (copyData(nullptr) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	df.read((unsigned char *)mDataPtr, mLength);
-	mDataOwned = true;
 	return SO_NO_ERROR;
 }
 
@@ -443,9 +427,9 @@ result MemoryFile::openFileToMem(File *aFile)
 	mOffset = 0;
 
 	mLength = aFile->length();
-	mDataPtr = new unsigned char[mLength];
+	if (copyData(nullptr) != SO_NO_ERROR)
+		return OUT_OF_MEMORY;
 	aFile->read((unsigned char *)mDataPtr, mLength);
-	mDataOwned = true;
 	return SO_NO_ERROR;
 }
 
@@ -505,7 +489,9 @@ extern "C"
 
 	Soloud_Filehack *Soloud_Filehack_fopen(const char *aFilename, char * /*aMode*/)
 	{
-		SoLoud::DiskFile *df = new SoLoud::DiskFile();
+		SoLoud::DiskFile *df = new (std::nothrow) SoLoud::DiskFile();
+		if (!df)
+			return nullptr;
 		SoLoud::result res = df->open(aFilename);
 		if (res != SoLoud::SO_NO_ERROR)
 		{

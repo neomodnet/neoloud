@@ -46,6 +46,7 @@ result sdl3_enumerate_devices(SoLoud::Soloud * /*aSoloud*/)
 
 #include "soloud_ll_mixing.h"
 #include "soloud_thread.h"
+#include "soloud_vector.h"
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_hints.h>
@@ -60,7 +61,7 @@ result sdl3_enumerate_devices(SoLoud::Soloud * /*aSoloud*/)
 #include <stdlib.h>
 #include <string.h>
 #include <mutex>
-#include <vector>
+#include <new>
 
 #ifdef __EMSCRIPTEN__
 #include <bit>
@@ -101,11 +102,11 @@ struct SDL3Data
 	// but using some extras to be safe (the documentation is unclear on if there is a hard limit or not)
 	static constexpr const size_t MAX_MIXBUFFERS{4};
 
-	std::array<std::vector<uint8_t>, MAX_MIXBUFFERS> mixBuffers;
+	std::array<Vector<uint8_t>, MAX_MIXBUFFERS> mixBuffers;
 	std::array<bool, MAX_MIXBUFFERS> mixBufNumBusy{}; // mostly for debugging, keep track of which buffer SDL doesn't need anymore
 	uint8_t cb{0};                                    // current mix buffer
 #else
-	std::vector<uint8_t> mixBuffer;
+	Vector<uint8_t> mixBuffer;
 #endif
 
 	// parent instance
@@ -143,6 +144,10 @@ void soloud_sdl3_stream_callback(void *pUserData, SDL_AudioStream *stream, int a
 	if (bytesToProvide <= 0)
 		return;
 
+	// ensure our mix buffer is large enough (SDL plays silence if it gets nothing)
+	if (currentBuf.size() < static_cast<size_t>(bytesToProvide) && !currentBuf.resize(static_cast<size_t>(bytesToProvide)))
+		return;
+
 #if SDL_VERSION_ATLEAST(3, 3, 0)
 	if (data->mixBufNumBusy[data->cb])
 		SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "Mix buffer %u was in use by SDL before PutAudioStreamDataNoCopy!", data->cb);
@@ -154,10 +159,6 @@ void soloud_sdl3_stream_callback(void *pUserData, SDL_AudioStream *stream, int a
 	// calculate how many frames we need
 	int frameSize = SDL_AUDIO_FRAMESIZE(data->streamSpec);
 	int requestedFrames = bytesToProvide / frameSize;
-
-	// ensure our mix buffer is large enough
-	if (currentBuf.size() < static_cast<size_t>(bytesToProvide))
-		currentBuf.resize(static_cast<size_t>(bytesToProvide));
 
 	// determine output format for soloud mixer to match stream input format exactly
 	SAMPLE_FORMAT outputFormat = SAMPLE_FLOAT32;
@@ -192,6 +193,25 @@ void soloud_sdl3_stream_callback(void *pUserData, SDL_AudioStream *stream, int a
 #endif
 }
 
+// destroy current stream and close device
+void close_device(SDL3Data *data)
+{
+	if (data->streamInitialized)
+	{
+		SDL_DestroyAudioStream(data->audioStream);
+		data->audioStream = nullptr;
+		data->streamInitialized = false;
+	}
+
+	if (data->deviceInitialized)
+	{
+		SDL_CloseAudioDevice(data->deviceID);
+		data->deviceID = 0;
+		data->deviceInitialized = false;
+	}
+	data->deviceSpec = {};
+}
+
 void soloud_sdl3_deinit(SoLoud::Soloud *aSoloud)
 {
 	auto *data = static_cast<SDL3Data *>(aSoloud->mBackendData);
@@ -200,19 +220,7 @@ void soloud_sdl3_deinit(SoLoud::Soloud *aSoloud)
 	{
 		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 
-		if (data->streamInitialized)
-		{
-			SDL_DestroyAudioStream(data->audioStream);
-			data->audioStream = nullptr;
-			data->streamInitialized = false;
-		}
-
-		if (data->deviceInitialized)
-		{
-			SDL_CloseAudioDevice(data->deviceID);
-			data->deviceID = 0;
-			data->deviceInitialized = false;
-		}
+		close_device(data);
 	}
 
 	if (data->weInitSDLAudio && SDL_WasInit(SDL_INIT_AUDIO))
@@ -482,12 +490,12 @@ result setup_device_and_stream(SDL3Data *data, SDL_AudioDeviceID targetDeviceID,
 #if SDL_VERSION_ATLEAST(3, 3, 0)
 	for (auto &buf : data->mixBuffers)
 	{
-		if (buf.size() < maxBufferBytes)
-			buf.resize(maxBufferBytes);
+		if (buf.size() < maxBufferBytes && !buf.resize(maxBufferBytes))
+			return OUT_OF_MEMORY;
 	}
 #else
-	if (data->mixBuffer.size() < maxBufferBytes)
-		data->mixBuffer.resize(maxBufferBytes);
+	if (data->mixBuffer.size() < maxBufferBytes && !data->mixBuffer.resize(maxBufferBytes))
+		return OUT_OF_MEMORY;
 #endif
 
 	// return actual configuration for caller
@@ -510,7 +518,12 @@ result fill_device_list(Soloud *aSoloud)
 	}
 
 	// allocate device list (including default device entry)
-	aSoloud->mDeviceList = new DeviceInfo[physicalDeviceCount + 1];
+	aSoloud->mDeviceList = new (std::nothrow) DeviceInfo[physicalDeviceCount + 1];
+	if (!aSoloud->mDeviceList)
+	{
+		SDL_free(physicalDevices);
+		return OUT_OF_MEMORY;
+	}
 
 	// add default device first
 	aSoloud->mDeviceList[0] = {};
@@ -581,7 +594,7 @@ result sdl3_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 	}
 
 	// if already using this device, no change needed
-	if (data->currentPhysicalDeviceID == targetDeviceID)
+	if (data->streamInitialized && data->currentPhysicalDeviceID == targetDeviceID)
 	{
 		SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "Already using requested device");
 		return SO_NO_ERROR;
@@ -605,20 +618,7 @@ result sdl3_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 	// mark device as invalid during transition
 	data->deviceValid.store(false);
 
-	// destroy current stream and close device
-	if (data->streamInitialized)
-	{
-		SDL_DestroyAudioStream(data->audioStream);
-		data->audioStream = nullptr;
-		data->streamInitialized = false;
-	}
-
-	if (data->deviceInitialized)
-	{
-		SDL_CloseAudioDevice(data->deviceID);
-		data->deviceID = 0;
-		data->deviceInitialized = false;
-	}
+	close_device(data);
 
 	// set up new device and stream
 	SDL_AudioSpec newDeviceSpec;
@@ -626,6 +626,7 @@ result sdl3_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 	result setupResult = setup_device_and_stream(data, targetDeviceID, &newDeviceSpec, &newDeviceFrames);
 	if (setupResult != SO_NO_ERROR)
 	{
+		close_device(data);
 		return setupResult;
 	}
 
@@ -642,7 +643,11 @@ result sdl3_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 		             newSampleRate, newChannels, newBufferSize);
 
 		// update SoLoud's internal configuration
-		aSoloud->postinit_internal(newSampleRate, newBufferSize, newChannels);
+		if (aSoloud->postinit_internal(newSampleRate, newBufferSize, newChannels) != SO_NO_ERROR)
+		{
+			close_device(data);
+			return OUT_OF_MEMORY;
+		}
 	}
 
 	// a freshly opened device plays, so a paused engine has to stay paused on it explicitly; resume() starts it
@@ -684,7 +689,9 @@ result sdl3_enumerate_devices(Soloud *aSoloud)
 result sdl3_init(SoLoud::Soloud *aSoloud, unsigned int /*aFlags, Soloud::CLIP_ROUNDOFF*/, unsigned int aSamplerate /*Soloud::AUTO (0)*/,
                  unsigned int aBuffer /*Soloud::AUTO (0)*/, unsigned int aChannels /*2*/)
 {
-	auto *data = new SDL3Data();
+	auto *data = new (std::nothrow) SDL3Data();
+	if (!data)
+		return OUT_OF_MEMORY;
 	aSoloud->mBackendData = data;
 	data->soloudInstance = aSoloud;
 
@@ -766,7 +773,11 @@ result sdl3_init(SoLoud::Soloud *aSoloud, unsigned int /*aFlags, Soloud::CLIP_RO
 	}
 
 	// initialize SoLoud with our configuration
-	aSoloud->postinit_internal(data->streamSpec.freq, actualDeviceFrames, data->streamSpec.channels);
+	if (aSoloud->postinit_internal(data->streamSpec.freq, actualDeviceFrames, data->streamSpec.channels) != SO_NO_ERROR)
+	{
+		soloud_sdl3_deinit(aSoloud);
+		return OUT_OF_MEMORY;
+	}
 
 	data->soloudInitialized.store(true);
 

@@ -29,6 +29,7 @@ freely, subject to the following restrictions:
 #include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
+#include <new>
 
 namespace SoLoud
 {
@@ -607,7 +608,7 @@ Sfxr::Sfxr()
 
 AudioSourceInstance *Sfxr::createInstance()
 {
-	return new SfxrInstance(this);
+	return new (std::nothrow) SfxrInstance(this);
 }
 
 }; // namespace SoLoud

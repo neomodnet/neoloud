@@ -28,7 +28,6 @@ freely, subject to the following restrictions:
 #include <cstddef>
 #include <mutex>
 #include <new>
-#include <vector>
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -90,6 +89,7 @@ typedef void(*OBJHANDLE);
 #include "soloud_ffmpeg_load.h"
 #include "soloud_internal.h"
 #include "soloud_thread.h"
+#include "soloud_vector.h"
 
 namespace SoLoud::FFmpeg::FFmpegLoader
 {
@@ -229,7 +229,7 @@ struct FFmpegFuncset
 #ifdef __GNUC__
 __attribute__((format(printf, 2, 3)))
 #endif
-void append_error(std::vector<char> &errorDetails, const char *fmt, ...)
+void append_error(Vector<char> &errorDetails, const char *fmt, ...)
 {
 	va_list args, args_copy;
 	va_start(args, fmt);
@@ -237,14 +237,14 @@ void append_error(std::vector<char> &errorDetails, const char *fmt, ...)
 
 	const int len = vsnprintf(nullptr, 0, fmt, args); // measure
 	const size_t previous_len = errorDetails.size() - 1;
-	errorDetails.resize(previous_len + len + 1);
-	vsnprintf(errorDetails.data() + previous_len, len + 1, fmt, args_copy);
+	if (len > 0 && errorDetails.resize(previous_len + len + 1)) // otherwise, the details are incomplete
+		vsnprintf(errorDetails.data() + previous_len, len + 1, fmt, args_copy);
 
 	va_end(args_copy);
 	va_end(args);
 }
 
-bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets, std::vector<char> &errorDetails)
+bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets, Vector<char> &errorDetails)
 {
 	for (auto &funcset : ffmpeg_funcsets)
 	{
@@ -298,7 +298,7 @@ bool load_full_ff_lib(const std::array<FFmpegFuncset, 4> &ffmpeg_funcsets, std::
 }
 
 // assumes that the state mutex is held
-bool init_internal(std::vector<char> &errorDetails)
+bool init_internal(Vector<char> &errorDetails)
 {
 #define FUNCSETDEF(libname, ver) \
 	FFmpegFuncset \
@@ -384,9 +384,14 @@ LibraryRef::LibraryRef()
 	s.refs++;
 }
 
-std::unique_ptr<LibraryRef> LibraryRef::acquire()
+std::unique_ptr<LibraryRef> LibraryRef::acquire(bool &aOutOfMemory)
 {
-	auto ref = std::make_unique<LibraryRef>();
+	std::unique_ptr<LibraryRef> ref(new (std::nothrow) LibraryRef());
+	if (!ref)
+	{
+		aOutOfMemory = true;
+		return nullptr;
+	}
 
 	LoaderState &s = state();
 	std::lock_guard<Thread::Mutex> lk(s.mutex);
@@ -396,7 +401,12 @@ std::unique_ptr<LibraryRef> LibraryRef::acquire()
 		if (s.loadFailed)
 			return nullptr;
 
-		std::vector<char> errorDetails(1, '\0');
+		Vector<char> errorDetails;
+		if (!errorDetails.resize(1))
+		{
+			aOutOfMemory = true;
+			return nullptr;
+		}
 		if (!init_internal(errorDetails))
 		{
 			s.loadFailed = true;
@@ -429,7 +439,7 @@ LibraryRef::~LibraryRef()
 // dummy implementation to avoid ifdefs elsewhere
 namespace SoLoud::FFmpeg
 {
-std::unique_ptr<LibraryRef> LibraryRef::acquire()
+std::unique_ptr<LibraryRef> LibraryRef::acquire(bool & /*aOutOfMemory*/)
 {
 	return nullptr;
 }

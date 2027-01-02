@@ -11,11 +11,13 @@ released under same license.
 */
 
 #include "soloud_vizsn.h"
+#include "soloud_error.h"
 
 #include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <new>
 
 /*
 
@@ -539,17 +541,19 @@ Vizsn::~Vizsn()
 
 AudioSourceInstance *Vizsn::createInstance()
 {
-	return new VizsnInstance(this);
+	return new (std::nothrow) VizsnInstance(this);
 }
 
-void Vizsn::setText(const char *aText)
+result Vizsn::setText(const char *aText)
 {
 	if (!aText)
-		return;
+		return INVALID_PARAMETER;
 	stop();
 	delete[] mText;
 	int len = (int)strlen(aText);
-	mText = new char[len + 3];
+	mText = new (std::nothrow) char[len + 3];
+	if (!mText)
+		return OUT_OF_MEMORY;
 	memcpy(mText + 1, aText, len);
 	mText[0] = P_CLR;
 	int i;
@@ -571,6 +575,7 @@ void Vizsn::setText(const char *aText)
 	}
 	mText[len + 1] = P_END;
 	mText[len + 2] = 0;
+	return SO_NO_ERROR;
 }
 
 }; // namespace SoLoud

@@ -25,11 +25,14 @@ freely, subject to the following restrictions:
 #include "soloud_duckfilter.h"
 #include "soloud_bus.h"
 
+#include <new>
+
 namespace SoLoud
 {
 DuckFilterInstance::DuckFilterInstance(DuckFilter *aParent)
 {
-	initParams(4);
+	if (initParams(4) != SO_NO_ERROR)
+		return;
 	mParam[DuckFilter::ONRAMP] = aParent->mOnRamp;
 	mParam[DuckFilter::OFFRAMP] = aParent->mOffRamp;
 	mParam[DuckFilter::LEVEL] = aParent->mLevel;
@@ -137,6 +140,6 @@ float DuckFilter::getParamMin(unsigned int aParamIndex)
 
 FilterInstance *DuckFilter::createInstance()
 {
-	return new DuckFilterInstance(this);
+	return new (std::nothrow) DuckFilterInstance(this);
 }
 } // namespace SoLoud

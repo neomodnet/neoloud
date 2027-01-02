@@ -47,7 +47,7 @@ public abstract class SoloudObject : IDisposable
 
 	internal SoloudObject(IntPtr handle)
 	{
-		mHandle = handle;
+		mHandle = handle != IntPtr.Zero ? handle : throw new OutOfMemoryException();
 	}
 
 	/// <summary>The native object, for calling the C API directly.</summary>
@@ -498,7 +498,7 @@ public class Soloud : SoloudObject
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern uint Soloud_playEx(IntPtr handle, IntPtr sound, float volume, float pan, bool paused, uint bus);
 
-	/// <summary>Start playing a sound. Returns voice handle, which can be ignored or used to alter the playing sound's parameters, or 0 if there is no free voice. Negative volume means to use default. Destroying the sound stops it, and so does playing it on another Soloud object.</summary>
+	/// <summary>Start playing a sound. Returns voice handle, which can be ignored or used to alter the playing sound's parameters, or 0 if there is no free voice or not enough memory. Negative volume means to use default. Destroying the sound stops it, and so does playing it on another Soloud object.</summary>
 	public uint Play(AudioSource sound, float volume = -1.0f, float pan = 0.0f, bool paused = false, uint bus = 0)
 	{
 		return Soloud_playEx(Handle, sound.Handle, volume, pan, paused, bus);
@@ -1018,12 +1018,12 @@ public class Soloud : SoloudObject
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Soloud_fadeTempo(IntPtr handle, uint voiceHandle, float to, double time);
+	private static extern Result Soloud_fadeTempo(IntPtr handle, uint voiceHandle, float to, double time);
 
 	/// <summary>Set up tempo fader (see SetTempo)</summary>
-	public void FadeTempo(uint voiceHandle, float to, double time)
+	public Result FadeTempo(uint voiceHandle, float to, double time)
 	{
-		Soloud_fadeTempo(Handle, voiceHandle, to, time);
+		return Soloud_fadeTempo(Handle, voiceHandle, to, time);
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -1072,12 +1072,12 @@ public class Soloud : SoloudObject
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Soloud_oscillateTempo(IntPtr handle, uint voiceHandle, float from, float to, double time);
+	private static extern Result Soloud_oscillateTempo(IntPtr handle, uint voiceHandle, float from, float to, double time);
 
 	/// <summary>Set up tempo oscillator (see SetTempo)</summary>
-	public void OscillateTempo(uint voiceHandle, float from, float to, double time)
+	public Result OscillateTempo(uint voiceHandle, float from, float to, double time)
 	{
-		Soloud_oscillateTempo(Handle, voiceHandle, from, to, time);
+		return Soloud_oscillateTempo(Handle, voiceHandle, from, to, time);
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -1099,13 +1099,15 @@ public class Soloud : SoloudObject
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Soloud_setGlobalFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Soloud_setGlobalFilter(IntPtr handle, uint filterId, IntPtr filter);
 
-	/// <summary>Set global filters. Set to null to clear the filter.</summary>
-	public void SetGlobalFilter(uint filterId, Filter filter)
+	/// <summary>Set global filters. Set to null to clear the filter. If this fails, the filter that was set before stays.</summary>
+	public Result SetGlobalFilter(uint filterId, Filter filter)
 	{
-		Soloud_setGlobalFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Soloud_setGlobalFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -1429,7 +1431,7 @@ public abstract class AudioSource : SoloudObject
 	public abstract float GetBaseSamplerate();
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public abstract void SetFilter(uint filterId, Filter filter);
+	public abstract Result SetFilter(uint filterId, Filter filter);
 
 	/// <summary>Stop all voices which are playing this audio source</summary>
 	public abstract void Stop();
@@ -1597,13 +1599,15 @@ public class Ay : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Ay_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Ay_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Ay_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Ay_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -1776,13 +1780,15 @@ public class Bus : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Bus_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Bus_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
-	/// <summary>Set filter. Set to null to clear the filter. The filter has to outlive the bus, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	/// <summary>Set filter. Set to null to clear the filter. The filter has to outlive the bus, or be cleared before it is destroyed. If this fails, the filter that was set before stays.</summary>
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Bus_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Bus_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -2805,13 +2811,15 @@ public class Monotone : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Monotone_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Monotone_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Monotone_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Monotone_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -2986,13 +2994,15 @@ public class Noise : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Noise_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Noise_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Noise_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Noise_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -3167,13 +3177,15 @@ public class Openmpt : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Openmpt_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Openmpt_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Openmpt_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Openmpt_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -3375,13 +3387,15 @@ public class Queue : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Queue_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Queue_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Queue_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Queue_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -3645,13 +3659,15 @@ public class Sfxr : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Sfxr_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Sfxr_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Sfxr_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Sfxr_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -3826,13 +3842,15 @@ public class Speech : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Speech_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Speech_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Speech_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Speech_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -4007,13 +4025,15 @@ public class TedSid : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void TedSid_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result TedSid_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		TedSid_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = TedSid_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -4212,13 +4232,15 @@ public class Vic : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Vic_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Vic_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Vic_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Vic_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -4249,12 +4271,12 @@ public class Vizsn : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Vizsn_setText(IntPtr handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+	private static extern Result Vizsn_setText(IntPtr handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 
 	/// <summary>Set the text to speak. Stops the voices which are playing this source.</summary>
-	public void SetText(string text)
+	public Result SetText(string text)
 	{
-		Vizsn_setText(Handle, text);
+		return Vizsn_setText(Handle, text);
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -4384,13 +4406,15 @@ public class Vizsn : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Vizsn_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Vizsn_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Vizsn_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Vizsn_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -4602,13 +4626,15 @@ public class Wav : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void Wav_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result Wav_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		Wav_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = Wav_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
@@ -4872,13 +4898,15 @@ public class WavStream : AudioSource
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern void WavStream_setFilter(IntPtr handle, uint filterId, IntPtr filter);
+	private static extern Result WavStream_setFilter(IntPtr handle, uint filterId, IntPtr filter);
 
 	/// <summary>Set filter. Set to null to clear the filter. Only affects sounds that start playing afterwards. The filter has to outlive the source, or be cleared before it is destroyed.</summary>
-	public override void SetFilter(uint filterId, Filter filter)
+	public override Result SetFilter(uint filterId, Filter filter)
 	{
-		WavStream_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
-		Attach(filterId, filter);
+		Result ret = WavStream_setFilter(Handle, filterId, filter?.Handle ?? IntPtr.Zero);
+		if (ret == Result.NoError)
+			Attach(filterId, filter);
+		return ret;
 	}
 
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]

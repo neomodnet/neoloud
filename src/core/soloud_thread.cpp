@@ -38,6 +38,8 @@ freely, subject to the following restrictions:
 #include <atomic>
 #endif
 
+#include <new>
+
 // std::mutex, std::thread and std::chrono's clocks need the C++ runtime library (see src/nocxx)
 
 namespace SoLoud::Thread
@@ -50,15 +52,11 @@ namespace SoLoud::Thread
 // Use an atomic spinlock instead, which compiles to WASM atomic
 // instructions that work across all thread types.
 
-void *createMutex()
-{
-	return new std::atomic_flag();
-}
+using MutexType = std::atomic_flag;
 
-void destroyMutex(void *aHandle)
-{
-	delete static_cast<std::atomic_flag *>(aHandle);
-}
+static void initMutex(MutexType * /*aMutex*/) {}
+
+static void deinitMutex(MutexType * /*aMutex*/) {}
 
 void lockMutex(void *aHandle)
 {
@@ -81,18 +79,16 @@ void unlockMutex(void *aHandle)
 
 // not an SRWLOCK, which needs at least Windows Vista
 
-void *createMutex()
+using MutexType = CRITICAL_SECTION;
+
+static void initMutex(MutexType *aMutex)
 {
-	auto *mutex = new CRITICAL_SECTION;
-	InitializeCriticalSection(mutex);
-	return mutex;
+	InitializeCriticalSection(aMutex);
 }
 
-void destroyMutex(void *aHandle)
+static void deinitMutex(MutexType *aMutex)
 {
-	auto *mutex = static_cast<CRITICAL_SECTION *>(aHandle);
-	DeleteCriticalSection(mutex);
-	delete mutex;
+	DeleteCriticalSection(aMutex);
 }
 
 void lockMutex(void *aHandle)
@@ -109,18 +105,16 @@ void unlockMutex(void *aHandle)
 
 #else
 
-void *createMutex()
+using MutexType = pthread_mutex_t;
+
+static void initMutex(MutexType *aMutex)
 {
-	auto *mutex = new pthread_mutex_t;
-	pthread_mutex_init(mutex, nullptr);
-	return mutex;
+	pthread_mutex_init(aMutex, nullptr);
 }
 
-void destroyMutex(void *aHandle)
+static void deinitMutex(MutexType *aMutex)
 {
-	auto *mutex = static_cast<pthread_mutex_t *>(aHandle);
-	pthread_mutex_destroy(mutex);
-	delete mutex;
+	pthread_mutex_destroy(aMutex);
 }
 
 void lockMutex(void *aHandle)
@@ -136,6 +130,33 @@ void unlockMutex(void *aHandle)
 }
 
 #endif
+
+void *createMutex()
+{
+	auto *mutex = new (std::nothrow) MutexType();
+	if (mutex)
+		initMutex(mutex);
+	return mutex;
+}
+
+void destroyMutex(void *aHandle)
+{
+	auto *mutex = static_cast<MutexType *>(aHandle);
+	if (mutex)
+		deinitMutex(mutex);
+	delete mutex;
+}
+
+Mutex::Mutex()
+{
+	static_assert(sizeof(MutexType) <= sizeof(mStorage) && alignof(MutexType) <= alignof(Mutex));
+	initMutex(new (mStorage) MutexType());
+}
+
+Mutex::~Mutex()
+{
+	deinitMutex(reinterpret_cast<MutexType *>(mStorage));
+}
 
 struct soloud_thread_data
 {
@@ -160,17 +181,17 @@ static unsigned int __stdcall threadfunc(void *aData)
 
 ThreadHandle createThread(threadFunction aThreadFunction, void *aParameter)
 {
-	soloud_thread_data *d = new soloud_thread_data;
-	d->mFunc = aThreadFunction;
-	d->mParam = aParameter;
-
-	auto thread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, threadfunc, d, 0, nullptr));
-	if (!thread)
+	soloud_thread_data *d = new (std::nothrow) soloud_thread_data{aThreadFunction, aParameter};
+	ThreadHandleData *threadHandle = new (std::nothrow) ThreadHandleData{};
+	if (d && threadHandle)
+		threadHandle->thread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, threadfunc, d, 0, nullptr));
+	if (!d || !threadHandle || !threadHandle->thread)
 	{
+		delete threadHandle;
 		delete d;
 		return nullptr;
 	}
-	return new ThreadHandleData{thread};
+	return threadHandle;
 }
 
 void sleep(int aMSec)
@@ -216,12 +237,9 @@ static void *threadfunc(void *aData)
 
 ThreadHandle createThread(threadFunction aThreadFunction, void *aParameter)
 {
-	soloud_thread_data *d = new soloud_thread_data;
-	d->mFunc = aThreadFunction;
-	d->mParam = aParameter;
-
-	ThreadHandleData *threadHandle = new ThreadHandleData;
-	if (pthread_create(&threadHandle->thread, nullptr, threadfunc, d) != 0)
+	soloud_thread_data *d = new (std::nothrow) soloud_thread_data{aThreadFunction, aParameter};
+	ThreadHandleData *threadHandle = new (std::nothrow) ThreadHandleData{};
+	if (!d || !threadHandle || pthread_create(&threadHandle->thread, nullptr, threadfunc, d) != 0)
 	{
 		delete threadHandle;
 		delete d;
@@ -314,14 +332,19 @@ void Pool::init(int aThreadCount)
 	{
 		mMaxTask = 0;
 		mWorkMutex = createMutex();
+		mThread = new (std::nothrow) ThreadHandle[aThreadCount];
+		if (!mWorkMutex || !mThread)
+			return;
 		mRunning = 1;
-		mThreadCount = aThreadCount;
-		mThread = new ThreadHandle[aThreadCount];
 		int i;
-		for (i = 0; i < mThreadCount; i++)
+		for (i = 0; i < aThreadCount; i++)
 		{
-			mThread[i] = createThread(poolWorker, this);
+			ThreadHandle thread = createThread(poolWorker, this);
+			if (!thread)
+				break;
+			mThread[i] = thread;
 		}
+		mThreadCount = i;
 	}
 }
 

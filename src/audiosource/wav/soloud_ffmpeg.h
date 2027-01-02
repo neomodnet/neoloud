@@ -45,8 +45,9 @@ public:
 	LibraryRef(LibraryRef &&) = delete;
 	LibraryRef &operator=(LibraryRef &&) = delete;
 
-	// also loads the libraries if nothing else has already, returns nullptr if they are unavailable (or if compiled without ffmpeg support)
-	static std::unique_ptr<LibraryRef> acquire();
+	// also loads the libraries if nothing else has already, returns nullptr if they are unavailable (or if compiled without ffmpeg support), or if
+	// there isn't enough memory, which sets aOutOfMemory
+	static std::unique_ptr<LibraryRef> acquire(bool &aOutOfMemory);
 };
 } // namespace SoLoud::FFmpeg
 
@@ -72,13 +73,15 @@ struct FFmpegDecoder;
 result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsigned int *aChannels, float *aSampleRate);
 
 // direct decoder interface (similar to dr_* decoders), the caller must hold a LibraryRef for as long as the decoder is open
-FFmpegDecoder *open(File *aFile, bool oneshot = false);
+// Returns null on failure. aOutOfMemory is set if the reason is a lack of memory, here or later while decoding, so it has to outlive the decoder.
+FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot = false);
 void close(FFmpegDecoder *decoder);
 unsigned int getChannels(FFmpegDecoder *decoder);
 unsigned int getSampleRate(FFmpegDecoder *decoder);
 unsigned long long getTotalFrameCount(FFmpegDecoder *decoder);
 unsigned long long getCurrentFrame(FFmpegDecoder *decoder);
 bool seekToFrame(FFmpegDecoder *decoder, unsigned long long frameIndex);
+// buffer can be null to skip the frames
 unsigned long long readFrames(FFmpegDecoder *decoder, unsigned long long framesToRead, float *buffer);
 bool isEndOfStream(FFmpegDecoder *decoder);
 
@@ -97,7 +100,7 @@ namespace FFmpeg
 {
 struct FFmpegDecoder{};
 inline result loadToMemory(File *, float **, unsigned int *, unsigned int *, float *) { return 7; }
-inline FFmpegDecoder *open(File *, bool = false) { return nullptr; }
+inline FFmpegDecoder *open(File *, bool &, bool = false) { return nullptr; }
 inline void close(FFmpegDecoder *) { ; }
 inline unsigned int getChannels(FFmpegDecoder *) { return 0; }
 inline unsigned int getSampleRate(FFmpegDecoder *) { return 0; }

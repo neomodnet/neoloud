@@ -29,6 +29,8 @@ freely, subject to the following restrictions:
 #include "ted.h"
 #include "zx7decompress.h"
 
+#include <new>
+
 namespace SoLoud
 {
 
@@ -36,12 +38,17 @@ TedSidInstance::TedSidInstance(TedSid *aParent)
 {
 	mParent = aParent;
 	mSampleCount = 0;
-	mSID = new SIDsound(mParent->mModel, 0);
+	mSID = new (std::nothrow) SIDsound(mParent->mModel, 0);
+	mTED = new (std::nothrow) TED();
+	if (!mSID || !mTED)
+	{
+		mOutOfMemory = true;
+		return;
+	}
 	mSID->setFrequency(0);
 	mSID->setSampleRate(TED_SOUND_CLOCK);
 	mSID->setFrequency(1);
 
-	mTED = new TED();
 	mTED->oscillatorInit();
 
 	int i;
@@ -194,7 +201,12 @@ result TedSid::loadFile(File *aFile)
 		mModel = SID8580DB;
 	if ((mFlags & (16 | 32)) == 48)
 		mModel = SID6581R1;
-	mOps = new unsigned short[mLength];
+	mOps = new (std::nothrow) unsigned short[mLength];
+	if (!mOps)
+	{
+		mLength = 0;
+		return OUT_OF_MEMORY;
+	}
 	aFile->seek(dataofs);
 	if (flags & 1)
 	{
@@ -205,7 +217,14 @@ result TedSid::loadFile(File *aFile)
 	{
 		// compressed
 		int len = aFile->length() - dataofs;
-		unsigned char *buf = new unsigned char[len];
+		unsigned char *buf = new (std::nothrow) unsigned char[len];
+		if (!buf)
+		{
+			delete[] mOps;
+			mOps = nullptr;
+			mLength = 0;
+			return OUT_OF_MEMORY;
+		}
 		aFile->read(buf, len);
 		int bufofs = 0;
 		for (int i = 0; i < kchunks; i++)
@@ -220,7 +239,7 @@ result TedSid::loadFile(File *aFile)
 
 AudioSourceInstance *TedSid::createInstance()
 {
-	return new TedSidInstance(this);
+	return new (std::nothrow) TedSidInstance(this);
 }
 
 }; // namespace SoLoud

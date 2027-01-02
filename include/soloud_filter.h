@@ -38,10 +38,14 @@ public:
 	unsigned int mParamChanged;
 	float *mParam;
 	Fader *mParamFader;
+	// Set by constructors that couldn't allocate what the instance needs. It is deleted without being used then.
+	bool mOutOfMemory;
 
 	FilterInstance();
+	// Allocates mParam and mParamFader, for use by constructors. If this returns OUT_OF_MEMORY, there are none, and mOutOfMemory is set.
 	virtual result initParams(int aNumParams);
 	virtual void updateParams(time aTime);
+	// Called by the audio thread. An instance which allocates in here has to leave the audio as it is if it can't.
 	virtual void filter(float *aBuffer, unsigned int aSamples, unsigned int aBufferSize, unsigned int aChannels, float aSamplerate, time aTime);
 	virtual void filterChannel(float *aBuffer, unsigned int aSamples, float aSamplerate, time aTime, unsigned int aChannel, unsigned int aChannels);
 	virtual float getFilterParameter(unsigned int aAttributeId);
@@ -72,6 +76,7 @@ public:
 	// Get the lowest value of a parameter
 	virtual float getParamMin(unsigned int aParamIndex);
 
+	// Returns NULL if there isn't enough memory
 	virtual FilterInstance *createInstance() = 0;
 	virtual ~Filter();
 };
