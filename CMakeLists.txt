@@ -189,6 +189,8 @@ set(SOLOUD_SOURCES
 list(LENGTH CMAKE_OSX_ARCHITECTURES SOLOUD_OSX_ARCHITECTURE_COUNT)
 if(APPLE AND SOLOUD_OSX_ARCHITECTURE_COUNT GREATER 1)
     set(SOLOUD_UNIVERSAL TRUE)
+    # xcode runs the compiler separately for each architecture, and -msse2 and -mavx2 are errors for arm
+    set(SOLOUD_X86_ONLY "-Xarch_x86_64 ")
 endif()
 
 # Collect SIMD definitions to apply later
@@ -213,7 +215,7 @@ if(SOLOUD_WITH_SSE2)
             # emscripten requires -msimd128 alongside -msse2 for WebAssembly SIMD
             set(SOLOUD_SSE2_FLAGS "-msse2 -msimd128")
         else()
-            set(SOLOUD_SSE2_FLAGS "-msse2")
+            set(SOLOUD_SSE2_FLAGS "${SOLOUD_X86_ONLY}-msse2")
         endif()
         check_cxx_compiler_flag("${SOLOUD_SSE2_FLAGS}" COMPILER_SUPPORTS_SSE2)
     endif()
@@ -232,14 +234,14 @@ if(SOLOUD_WITH_AVX2 AND NOT EMSCRIPTEN)
     if(MSVC)
         check_cxx_compiler_flag("/arch:AVX2" COMPILER_SUPPORTS_AVX2)
     else()
-        check_cxx_compiler_flag("-mavx2" COMPILER_SUPPORTS_AVX2)
+        check_cxx_compiler_flag("${SOLOUD_X86_ONLY}-mavx2" COMPILER_SUPPORTS_AVX2)
     endif()
 
     if(COMPILER_SUPPORTS_AVX2)
         if(MSVC)
             set_source_files_properties(${SOLOUD_AVX_SOURCES} PROPERTIES COMPILE_FLAGS "/arch:AVX2")
         else()
-            set_source_files_properties(${SOLOUD_AVX_SOURCES} PROPERTIES COMPILE_FLAGS "-mavx2")
+            set_source_files_properties(${SOLOUD_AVX_SOURCES} PROPERTIES COMPILE_FLAGS "${SOLOUD_X86_ONLY}-mavx2")
         endif()
         list(APPEND SOLOUD_INTRIN_SOURCES ${SOLOUD_AVX_SOURCES})
         list(APPEND SOLOUD_SIMD_DEFINITIONS SOLOUD_SUPPORT_AVX2)
@@ -272,6 +274,9 @@ endif()
 # the header-only stretch library runs up to 10x slower unoptimised, so its translation unit stays optimised in debug builds
 if(MSVC)
     set_source_files_properties(src/core/soloud_timestretch.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
+elseif(CMAKE_GENERATOR STREQUAL "Xcode")
+    # xcode can't limit the options of a single file to a configuration, so this is what release builds use anyway
+    set_source_files_properties(src/core/soloud_timestretch.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 else()
     set_source_files_properties(src/core/soloud_timestretch.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 endif()
@@ -314,7 +319,7 @@ target_compile_definitions(soloud
 )
 
 if(SOLOUD_UNIVERSAL)
-    # each architecture only gets its own (the compiler already ignores -msse2 and -mavx2 for arm)
+    # each architecture only gets its own
     foreach(ARCHITECTURE IN LISTS CMAKE_OSX_ARCHITECTURES)
         set(ARCHITECTURE_DEFINITIONS ${SOLOUD_SIMD_DEFINITIONS})
         if(ARCHITECTURE MATCHES "^arm64")
@@ -326,6 +331,8 @@ if(SOLOUD_UNIVERSAL)
             target_compile_options(soloud PRIVATE "SHELL:-Xarch_${ARCHITECTURE} -D${DEFINITION}")
         endforeach()
     endforeach()
+    # xcode's separate compilation of each architecture warns about the options meant for the others
+    target_compile_options(soloud PRIVATE -Wno-unused-command-line-argument)
 elseif(SOLOUD_SIMD_DEFINITIONS)
     target_compile_definitions(soloud PRIVATE ${SOLOUD_SIMD_DEFINITIONS})
 endif()
