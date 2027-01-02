@@ -103,6 +103,7 @@ Soloud::Soloud()
 	mBackendID = 0;
 	mActiveVoiceDirty = true;
 	mActiveVoiceCount = 0;
+	mSilentVoiceCount = 0;
 	mActiveVoice = {};
 	mFilter = {};
 	mFilterInstance = {};
@@ -886,6 +887,41 @@ unsigned int Soloud::resampleVoicePrecise_internal(AudioSourceInstance *voice,
 	return safeOutputCount;
 }
 
+// Advance a silent voice by this much output without reading the source audio in between. Returns false, with nothing changed, if that isn't
+// possible: it has to go through resampleVoicePrecise_internal then, which also takes care of everything that happens at the end of a source.
+bool Soloud::skipVoice_internal(AudioSourceInstance *voice, unsigned int outputSamples, double outputSampleRate)
+{
+	// these depend on all of the audio, or on where it is in the queue
+	if (voice->mStretcher || voice->mLoopWrapPending)
+		return false;
+	for (const FilterInstance *filter : voice->mFilter)
+	{
+		if (filter)
+			return false;
+	}
+
+	const double advance = outputSamples * (voice->mSamplerate / outputSampleRate);
+	const double position = voice->mPreciseSrcPosition + advance;
+	const unsigned int consumed = (unsigned int)floor(position);
+	const unsigned int queued = voice->mResampleBufferFill - voice->mResampleBufferPos;
+	if (consumed <= queued)
+	{
+		voice->mResampleBufferPos += consumed;
+	}
+	else
+	{
+		if (!voice->skip(consumed - queued))
+			return false;
+		for (unsigned int ch = 0; ch < voice->mChannels; ch++)
+			memset(voice->getResampleBuffer(ch), 0, AudioSourceInstance::RESAMPLE_HISTORY * sizeof(float));
+		voice->mResampleBufferFill = AudioSourceInstance::RESAMPLE_HISTORY;
+		voice->mResampleBufferPos = AudioSourceInstance::RESAMPLE_HISTORY;
+	}
+	voice->mPreciseSrcPosition = position - consumed;
+	voice->mStreamPosition += advance / voice->mBaseSamplerate;
+	return true;
+}
+
 // High-performance audio mixing with dynamic resampling and chunked processing
 void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aBus, float aSamplerate,
                              unsigned int aChannels, unsigned int aResampler)
@@ -905,8 +941,8 @@ void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsign
 	float *tempScratch = voiceScratch + MAX_CHANNELS * aBufferSize;
 	float *delayScratch = tempScratch + VoiceScratch::READ_BUFFER_SIZE;
 
-	// Process each active voice using chunk-based approach for consistent latency
-	for (unsigned int voiceIdx = 0; voiceIdx < mActiveVoiceCount; voiceIdx++)
+	// Process each active voice using chunk-based approach for consistent latency, and then the ones which only have to keep time
+	for (unsigned int voiceIdx = 0; voiceIdx < mActiveVoiceCount + mSilentVoiceCount; voiceIdx++)
 	{
 		AudioSourceInstance *voice = mVoice[mActiveVoice[voiceIdx]];
 		if (!voice || voice->mBusHandle != aBus)
@@ -915,9 +951,12 @@ void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsign
 		// Determine voice processing requirements
 		bool isPaused = (voice->mFlags & AudioSourceInstance::PAUSED) != 0;
 		bool isInaudible = (voice->mFlags & AudioSourceInstance::INAUDIBLE) != 0;
-		bool mustTick = (voice->mFlags & AudioSourceInstance::INAUDIBLE_TICK) != 0;
+		bool isAboveLimit = voiceIdx >= mActiveVoiceCount;
+		bool mustTick = isAboveLimit || (voice->mFlags & AudioSourceInstance::INAUDIBLE_TICK) != 0;
 
-		bool isAudible = !isPaused && !isInaudible;
+		// one that was mixed until now is mixed once more to fade it out
+		bool isFadingOut = isAboveLimit && !isInaudible && voice->mMixed;
+		bool isAudible = !isPaused && !isInaudible && (!isAboveLimit || isFadingOut);
 		bool shouldProcess = isAudible || (!isPaused && mustTick);
 
 		if (!shouldProcess)
@@ -989,13 +1028,19 @@ void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsign
 			{
 				// Inaudible but must tick: advance voice position without producing audio
 				// This keeps the voice synchronized for when it becomes audible again
-				unsigned int samplesAdvanced =
-				    resampleVoicePrecise_internal(voice, nullptr, chunkOutput, 0, aSamplerate, aResampler, tempScratch, VoiceScratch::READ_BUFFER_SIZE);
+				unsigned int samplesAdvanced = chunkOutput;
+				if (!skipVoice_internal(voice, chunkOutput, aSamplerate))
+				{
+					samplesAdvanced =
+					    resampleVoicePrecise_internal(voice, nullptr, chunkOutput, 0, aSamplerate, aResampler, tempScratch, VoiceScratch::READ_BUFFER_SIZE);
+				}
 
 				if (samplesAdvanced == 0)
 					break;
 
 				totalProduced += samplesAdvanced;
+				// so that it fades in when it can be heard again
+				voice->mCurrentChannelVolume.fill(0.0f);
 			}
 			else
 			{
@@ -1006,6 +1051,9 @@ void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsign
 		// Mix the accumulated samples into the output buffer
 		if (isAudible && totalProduced > 0)
 		{
+			const float overallVolume = voice->mOverallVolume;
+			if (isFadingOut)
+				voice->mOverallVolume = 0.0f;
 			if (outputOffset == 0)
 			{
 				// No delay offset: mix directly into output buffer
@@ -1029,7 +1077,10 @@ void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsign
 					}
 				}
 			}
+			voice->mOverallVolume = overallVolume;
 		}
+
+		voice->mMixed = isAudible && !isFadingOut;
 
 		// Check if voice should be automatically stopped
 		// Stop conditions:
@@ -1069,6 +1120,10 @@ void Soloud::calcActiveVoices_internal()
 			mActiveVoice[candidates] = i;
 			candidates++;
 		}
+		else if (mVoice[i])
+		{
+			mVoice[i]->mMixed = false;
+		}
 	}
 
 	// Check for early out
@@ -1076,10 +1131,12 @@ void Soloud::calcActiveVoices_internal()
 	{
 		// everything is audible, early out
 		mActiveVoiceCount = candidates;
+		mSilentVoiceCount = 0;
 		return;
 	}
 
 	mActiveVoiceCount = mMaxActiveVoices;
+	mSilentVoiceCount = candidates - mActiveVoiceCount;
 
 	// If we get this far, there's nothing to it: we'll have to find the most important voices. Protected ones come first, then the ones that
 	// have to tick, then the rest, and the louder ones first among each. Equally loud ones are told apart by their index, so that the same ones
@@ -1100,7 +1157,6 @@ void Soloud::calcActiveVoices_internal()
 			                 return volume(aLeft) > volume(aRight);
 		                 return aLeft < aRight;
 	                 });
-	// TODO: should the rest of the voices be flagged INAUDIBLE?
 }
 
 void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
@@ -1290,7 +1346,7 @@ void Soloud::mix_internal(unsigned int aSamples, unsigned int aStride)
 			mVoiceState[i].mStreamTime.store(voice->mStreamTime, std::memory_order_release);
 		}
 	}
-	for (unsigned int voiceIdx = 0; voiceIdx < mActiveVoiceCount; voiceIdx++)
+	for (unsigned int voiceIdx = 0; voiceIdx < mActiveVoiceCount + mSilentVoiceCount; voiceIdx++)
 	{
 		if (mVoice[mActiveVoice[voiceIdx]])
 			publishVoice_internal(mActiveVoice[voiceIdx]);

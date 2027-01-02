@@ -204,14 +204,15 @@ void testLifetimes()
 		music.setInaudibleBehavior(true, false);
 		hitsound.setInaudibleBehavior(true, true);
 		const unsigned int limit = soloud.getMaxActiveVoiceCount();
+		const auto isMixed = [&](SoLoud::handle aHandle) { return soloud.mVoice[(aHandle & 0xfff) - 1]->mMixed; };
 		for (unsigned int i = 0; i < limit * 2; i++)
 			soloud.play(hitsound, 1.0f);
 		const SoLoud::handle h = soloud.play(music, 0.1f);
 		soloud.mix(scratch, 100);
-		CHECK(soloud.getStreamPosition(h) == 0);
+		CHECK(!isMixed(h));
 		soloud.setProtectVoice(h, true);
 		soloud.mix(scratch, 100);
-		CHECK(soloud.getStreamPosition(h) > 0);
+		CHECK(isMixed(h));
 		soloud.stopAll();
 
 		// paused ones don't take up room
@@ -220,7 +221,7 @@ void testLifetimes()
 		CHECK(soloud.getActiveVoiceCount() == 0);
 		const SoLoud::handle last = soloud.play(hitsound, 0.1f);
 		soloud.mix(scratch, 100);
-		CHECK(soloud.getStreamPosition(last) > 0);
+		CHECK(isMixed(last));
 		soloud.stopAll();
 	}
 

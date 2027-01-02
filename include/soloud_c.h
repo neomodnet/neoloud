@@ -546,9 +546,12 @@ extern "C"
 	void Soloud_setLooping(Soloud *aSoloud, unsigned int aVoiceHandle, int aLooping);
 	// Set whether sound should auto-stop when it ends
 	void Soloud_setAutoStop(Soloud *aSoloud, unsigned int aVoiceHandle, int aAutoStop);
-	// Set current maximum active voice setting: how many voices are mixed at once. The ones above it are silent, and don't advance either.
+	// Set current maximum active voice setting: how many voices are mixed at once. If there are more, protected ones come first, then the ones
+	// with aMustTick set by setInaudibleBehavior, then the rest, and the louder ones first among each. The ones left out go on silently, and fade
+	// in from where they are by then once there is room. That takes very little CPU time for a Wav, but streams still have to be decoded.
 	int Soloud_setMaxActiveVoiceCount(Soloud *aSoloud, unsigned int aVoiceCount);
-	// Set behavior for inaudible sounds
+	// Set what happens to a 3d sound while it is too far away to be heard. By default it waits, and continues from there afterwards. With
+	// aMustTick it goes on silently instead. With aKill it is stopped, whether aMustTick is set or not.
 	void Soloud_setInaudibleBehavior(Soloud *aSoloud, unsigned int aVoiceHandle, int aMustTick, int aKill);
 	// Set the global volume
 	void Soloud_setGlobalVolume(Soloud *aSoloud, float aVolume);
@@ -700,7 +703,7 @@ extern "C"
 	void Ay_set3dListenerRelative(Ay *aAy, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Ay_set3dDistanceDelay(Ay *aAy, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Ay_setInaudibleBehavior(Ay *aAy, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Ay_setLoopPoint(Ay *aAy, double aLoopPoint);
@@ -800,7 +803,7 @@ extern "C"
 	void Bus_set3dListenerRelative(Bus *aBus, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Bus_set3dDistanceDelay(Bus *aBus, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Bus_setInaudibleBehavior(Bus *aBus, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Bus_setLoopPoint(Bus *aBus, double aLoopPoint);
@@ -962,7 +965,7 @@ extern "C"
 	void Monotone_set3dListenerRelative(Monotone *aMonotone, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Monotone_set3dDistanceDelay(Monotone *aMonotone, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Monotone_setInaudibleBehavior(Monotone *aMonotone, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Monotone_setLoopPoint(Monotone *aMonotone, double aLoopPoint);
@@ -1006,7 +1009,7 @@ extern "C"
 	void Noise_set3dListenerRelative(Noise *aNoise, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Noise_set3dDistanceDelay(Noise *aNoise, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Noise_setInaudibleBehavior(Noise *aNoise, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Noise_setLoopPoint(Noise *aNoise, double aLoopPoint);
@@ -1050,7 +1053,7 @@ extern "C"
 	void Openmpt_set3dListenerRelative(Openmpt *aOpenmpt, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Openmpt_set3dDistanceDelay(Openmpt *aOpenmpt, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Openmpt_setInaudibleBehavior(Openmpt *aOpenmpt, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Openmpt_setLoopPoint(Openmpt *aOpenmpt, double aLoopPoint);
@@ -1100,7 +1103,7 @@ extern "C"
 	void Queue_set3dListenerRelative(Queue *aQueue, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Queue_set3dDistanceDelay(Queue *aQueue, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Queue_setInaudibleBehavior(Queue *aQueue, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Queue_setLoopPoint(Queue *aQueue, double aLoopPoint);
@@ -1161,7 +1164,7 @@ extern "C"
 	void Sfxr_set3dListenerRelative(Sfxr *aSfxr, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Sfxr_set3dDistanceDelay(Sfxr *aSfxr, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Sfxr_setInaudibleBehavior(Sfxr *aSfxr, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Sfxr_setLoopPoint(Sfxr *aSfxr, double aLoopPoint);
@@ -1206,7 +1209,7 @@ extern "C"
 	void Speech_set3dListenerRelative(Speech *aSpeech, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Speech_set3dDistanceDelay(Speech *aSpeech, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Speech_setInaudibleBehavior(Speech *aSpeech, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Speech_setLoopPoint(Speech *aSpeech, double aLoopPoint);
@@ -1250,7 +1253,7 @@ extern "C"
 	void TedSid_set3dListenerRelative(TedSid *aTedSid, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void TedSid_set3dDistanceDelay(TedSid *aTedSid, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void TedSid_setInaudibleBehavior(TedSid *aTedSid, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void TedSid_setLoopPoint(TedSid *aTedSid, double aLoopPoint);
@@ -1295,7 +1298,7 @@ extern "C"
 	void Vic_set3dListenerRelative(Vic *aVic, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Vic_set3dDistanceDelay(Vic *aVic, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Vic_setInaudibleBehavior(Vic *aVic, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Vic_setLoopPoint(Vic *aVic, double aLoopPoint);
@@ -1336,7 +1339,7 @@ extern "C"
 	void Vizsn_set3dListenerRelative(Vizsn *aVizsn, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Vizsn_set3dDistanceDelay(Vizsn *aVizsn, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Vizsn_setInaudibleBehavior(Vizsn *aVizsn, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Vizsn_setLoopPoint(Vizsn *aVizsn, double aLoopPoint);
@@ -1395,7 +1398,7 @@ extern "C"
 	void Wav_set3dListenerRelative(Wav *aWav, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void Wav_set3dDistanceDelay(Wav *aWav, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void Wav_setInaudibleBehavior(Wav *aWav, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void Wav_setLoopPoint(Wav *aWav, double aLoopPoint);
@@ -1461,7 +1464,7 @@ extern "C"
 	void WavStream_set3dListenerRelative(WavStream *aWavStream, int aListenerRelative);
 	// Enable delaying the start of the sound based on the distance.
 	void WavStream_set3dDistanceDelay(WavStream *aWavStream, int aDistanceDelay);
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void WavStream_setInaudibleBehavior(WavStream *aWavStream, int aMustTick, int aKill);
 	// Set time to jump to when looping
 	void WavStream_setLoopPoint(WavStream *aWavStream, double aLoopPoint);

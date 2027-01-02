@@ -53,6 +53,7 @@ public:
 	{
 	}
 	unsigned int getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize) override;
+	bool skip(unsigned int aSamples) override;
 	result rewind() override;
 	bool hasEnded() override;
 };

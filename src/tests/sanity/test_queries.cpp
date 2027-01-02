@@ -4,6 +4,7 @@
 #include "soloud_queue.h"
 #include "soloud_thread.h"
 #include "soloud_timestretch.h"
+#include "soloud_wavstream.h"
 
 #include <atomic>
 #include <functional>
@@ -171,7 +172,7 @@ void testMatching()
 	soloud.deinit();
 }
 
-// voices that play without being among the active ones still keep time and fade
+// voices that play without being among the active ones still keep time, advance and fade
 void testInactive()
 {
 	SoLoud::Soloud soloud;
@@ -201,11 +202,179 @@ void testInactive()
 			CHECK(matchesVoice(soloud, h));
 		}
 	}
-	CHECK(soloud.getStreamTime(idle) > 0.0 && soloud.getStreamPosition(idle) == 0.0);
+	CHECK(soloud.getStreamTime(idle) > 0.0 && fabs(soloud.getStreamPosition(idle) - soloud.getStreamTime(idle)) < 0.0001);
 	CHECK(soloud.getVolume(fading) < 0.5f && soloud.getPan(fading) > 0.0f && soloud.getRelativePlaySpeed(fading) < 1.0f && soloud.getTempo(fading) < 1.0f);
 	CHECK(soloud.getPause(pausing));
 	CHECK(!soloud.isValidVoiceHandle(stopping));
 	CHECK(soloud.getStreamTime(paused) == 0.0);
+	soloud.deinit();
+}
+
+// the same sound twice: on its own, and above the active voice limit for a while
+void testAboveLimit(SoLoud::AudioSource &aSource, float aSpeed, bool aOnBus, double aLoopLength = 0.0)
+{
+	SoLoud::Soloud soloud;
+	SoLoud::result res = soloud.init(0, BACKEND, RATE, BUF, 2);
+	CHECK_RES(res);
+	SoLoud::Soloud alone;
+	res = alone.init(0, BACKEND, RATE, BUF, 2);
+	CHECK_RES(res);
+	// silent and louder, so that only the source shows in the output
+	HookSource loud;
+	loud.setInaudibleBehavior(true, false);
+	SoLoud::Bus bus, aloneBus;
+	constexpr unsigned int BLOCKS = 24, LEAVES = 6, RETURNS = 12;
+	// louder than any step within the signal, but a lot less than its level
+	constexpr float CLICK = 0.03f;
+
+	// one source can only play on one object at a time
+	std::vector<float> ref(BLOCKS * BUF * 2), out(BLOCKS * BUF * 2);
+	double positions[BLOCKS];
+	unsigned int loops[BLOCKS];
+	bool valid[BLOCKS];
+	const auto play = [&](SoLoud::Soloud &aSoloud, SoLoud::Bus &aBus) {
+		if (aOnBus)
+			aSoloud.play(aBus);
+		const SoLoud::handle h = aOnBus ? aBus.play(aSource, 0.5f) : aSoloud.play(aSource, 0.5f);
+		aSoloud.setRelativePlaySpeed(h, aSpeed);
+		return h;
+	};
+	SoLoud::handle h = play(alone, aloneBus);
+	for (unsigned int block = 0; block < BLOCKS; block++)
+	{
+		alone.mix(&ref[(size_t)block * BUF * 2], BUF);
+		positions[block] = alone.getStreamPosition(h);
+		loops[block] = alone.getLoopCount(h);
+		valid[block] = alone.isValidVoiceHandle(h);
+	}
+
+	h = play(soloud, bus);
+	soloud.setMaxActiveVoiceCount(aOnBus ? 2 : 1);
+	SoLoud::handle louder = 0;
+	int wrong = 0;
+	float worstStep = 0.0f;
+	for (unsigned int block = 0; block < BLOCKS; block++)
+	{
+		if (block == LEAVES)
+			louder = soloud.play(loud, 1.0f);
+		if (block == RETURNS)
+			soloud.stop(louder);
+		soloud.mix(&out[(size_t)block * BUF * 2], BUF);
+		// how far the source is read ahead differs, so a loop can count a little sooner or later, and its end is the same as its start
+		const unsigned int loopCount = soloud.getLoopCount(h);
+		const double moved = std::abs(soloud.getStreamPosition(h) - positions[block]);
+		if (soloud.isValidVoiceHandle(h) != valid[block] || loopCount + 1 < loops[block] || loopCount > loops[block] + 1 ||
+		    (moved > 0.0001 && std::abs(moved - aLoopLength) > 0.0001) || (valid[block] && !matchesVoice(soloud, h)))
+			wrong++;
+	}
+	CHECK(wrong == 0);
+	for (unsigned int i = 2; i < out.size(); i++)
+		worstStep = std::max(worstStep, std::abs(out[i] - out[i - 2]));
+	CHECK(worstStep < CLICK);
+	// a bus is mixed a little ahead, so it takes one block more
+	const unsigned int settle = aOnBus ? 2 : 1;
+	const auto at = [](std::vector<float> &aBuffer, unsigned int aBlock) { return &aBuffer[(size_t)aBlock * BUF * 2]; };
+	CHECK_BUF_SAME(at(ref, 0), at(out, 0), LEAVES * BUF * 2);
+	CHECK_BUF_ZERO(at(out, LEAVES + settle), (int)((RETURNS - LEAVES - settle) * BUF * 2));
+	// where a loop is crossfaded depends on how much is read at once
+	float worstDifference = 0.0f;
+	for (size_t i = (size_t)(RETURNS + settle) * BUF * 2; i < out.size(); i++)
+		worstDifference = std::max(worstDifference, std::abs(out[i] - ref[i]));
+	CHECK(worstDifference < (aLoopLength > 0.0 ? CLICK : 0.00001f));
+	soloud.deinit();
+	alone.deinit();
+}
+
+void testAboveLimit()
+{
+	// an offset, so that a cut is a large step
+	const auto wave = [](unsigned int aSamples) {
+		std::vector<float> samples(aSamples);
+		for (unsigned int i = 0; i < aSamples; i++)
+			samples[i] = 0.5f + 0.2f * (float)sin(i * 2 * M_PI / 128);
+		return samples;
+	};
+	// fades in and out, and ends after the voice is back, while it is silent, or not at all
+	for (const unsigned int length : {BUF * 20, BUF * 9 + 100, BUF * 40})
+	{
+		std::vector<float> samples = wave(length);
+		for (unsigned int i = 0; i < BUF; i++)
+		{
+			samples[i] *= (float)i / BUF;
+			samples[length - 1 - i] *= (float)i / BUF;
+		}
+		SoLoud::Wav wav;
+		wav.loadRawWave(samples.data(), length, (float)RATE, 1, true, false);
+		const std::vector<unsigned char> file = makeWavFile(samples, RATE);
+		SoLoud::WavStream stream;
+		stream.loadMem(file.data(), (unsigned int)file.size(), false, false);
+		for (SoLoud::AudioSource *source : {(SoLoud::AudioSource *)&wav, (SoLoud::AudioSource *)&stream})
+		{
+			testAboveLimit(*source, 1.0f, false);
+			testAboveLimit(*source, 0.73f, false);
+			testAboveLimit(*source, 1.37f, false);
+			testAboveLimit(*source, 1.0f, true);
+		}
+	}
+	// loops, several times while it is silent
+	std::vector<float> samples = wave(128 * 9);
+	SoLoud::Wav loop;
+	loop.loadRawWave(samples.data(), (unsigned int)samples.size(), (float)RATE, 1, true, false);
+	loop.setLooping(true);
+	const double length = (double)samples.size() / RATE, loopPoint = 256.0 / RATE;
+	testAboveLimit(loop, 1.0f, false, length);
+	testAboveLimit(loop, 1.37f, false, length);
+	loop.setLoopPoint(loopPoint);
+	testAboveLimit(loop, 1.0f, false, length - loopPoint);
+	testAboveLimit(loop, 0.73f, true, length - loopPoint);
+
+	// a sound that never gets to be heard ends as well, so they don't pile up, no matter how they are flagged
+	SoLoud::Soloud soloud;
+	SoLoud::result res = soloud.init(0, BACKEND, RATE, BUF, 2);
+	CHECK_RES(res);
+	soloud.setMaxActiveVoiceCount(1);
+	HookSource loud;
+	loud.setInaudibleBehavior(true, false);
+	samples = wave(BUF * 2);
+	SoLoud::Wav wav;
+	wav.loadRawWave(samples.data(), (unsigned int)samples.size(), (float)RATE, 1, true, false);
+	SoLoud::handle louder = soloud.play(loud, 1.0f);
+	float out[BUF * 2];
+	for (const int flags : {0, 1, 2, 3})
+	{
+		wav.setInaudibleBehavior(flags & 1, flags & 2);
+		const SoLoud::handle delayed = soloud.play(wav, 0.5f);
+		soloud.setDelaySamples(delayed, BUF);
+		const SoLoud::handle paused = soloud.play(wav, 0.5f, 0.0f, true);
+		for (int i = 0; i < 20; i++)
+			soloud.play(wav, 0.5f);
+		soloud.mix(out, BUF);
+		CHECK_BUF_ZERO(out, BUF * 2);
+		CHECK(soloud.getVoiceCount() == 23 && soloud.getStreamPosition(delayed) == 0.0);
+		soloud.mix(out, BUF);
+		CHECK(soloud.getVoiceCount() == 3 && soloud.isValidVoiceHandle(delayed) && soloud.isValidVoiceHandle(paused));
+		soloud.mix(out, BUF);
+		CHECK_BUF_ZERO(out, BUF * 2);
+		CHECK(soloud.getVoiceCount() == 2 && soloud.getStreamPosition(paused) == 0.0);
+
+		soloud.stop(paused);
+	}
+
+	// one that started above the limit fades in as well, because that isn't its start anymore
+	SoLoud::handle h = soloud.play(wav, 0.5f);
+	soloud.mix(out, BUF);
+	soloud.stop(louder);
+	soloud.mix(out, BUF);
+	CHECK(std::abs(out[0]) < 0.01f && std::abs(out[BUF]) > 0.05f);
+	// one that was paused before there were too many doesn't, because it wasn't mixed right before
+	h = soloud.play(wav, 0.5f);
+	soloud.mix(out, BUF / 2);
+	soloud.setPause(h, true);
+	soloud.mix(out, BUF);
+	louder = soloud.play(loud, 1.0f);
+	soloud.setPause(h, false);
+	soloud.mix(out, BUF);
+	CHECK_BUF_ZERO(out, BUF * 2);
 	soloud.deinit();
 }
 
@@ -348,6 +517,7 @@ void testQueries()
 {
 	testMatching();
 	testInactive();
+	testAboveLimit();
 	testDuringMix();
 	testRecycledSlot();
 }

@@ -149,6 +149,14 @@ unsigned int WavInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, 
 	return copylen;
 }
 
+bool WavInstance::skip(unsigned int aSamples)
+{
+	if (aSamples > mParent->mSampleCount - mOffset)
+		return false;
+	mOffset += aSamples;
+	return true;
+}
+
 result WavInstance::rewind()
 {
 	mOffset = 0;

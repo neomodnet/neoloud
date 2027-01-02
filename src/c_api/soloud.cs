@@ -849,7 +849,7 @@ public class Soloud : SoloudObject
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern Result Soloud_setMaxActiveVoiceCount(IntPtr handle, uint voiceCount);
 
-	/// <summary>Set current maximum active voice setting: how many voices are mixed at once. The ones above it are silent, and don't advance either.</summary>
+	/// <summary>Set current maximum active voice setting: how many voices are mixed at once. If there are more, protected ones come first, then the ones with mustTick set by SetInaudibleBehavior, then the rest, and the louder ones first among each. The ones left out go on silently, and fade in from where they are by then once there is room. That takes very little CPU time for a Wav, but streams still have to be decoded.</summary>
 	public Result SetMaxActiveVoiceCount(uint voiceCount)
 	{
 		return Soloud_setMaxActiveVoiceCount(Handle, voiceCount);
@@ -858,7 +858,7 @@ public class Soloud : SoloudObject
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Soloud_setInaudibleBehavior(IntPtr handle, uint voiceHandle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to a 3d sound while it is too far away to be heard. By default it waits, and continues from there afterwards. With mustTick it goes on silently instead. With kill it is stopped, whether mustTick is set or not.</summary>
 	public void SetInaudibleBehavior(uint voiceHandle, bool mustTick, bool kill)
 	{
 		Soloud_setInaudibleBehavior(Handle, voiceHandle, mustTick, kill);
@@ -1424,7 +1424,7 @@ public abstract class AudioSource : SoloudObject
 	/// <summary>Enable delaying the start of the sound based on the distance.</summary>
 	public abstract void Set3dDistanceDelay(bool distanceDelay);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public abstract void SetInaudibleBehavior(bool mustTick, bool kill);
 
 	/// <summary>Set time to jump to when looping</summary>
@@ -1565,7 +1565,7 @@ public class Ay : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Ay_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Ay_setInaudibleBehavior(Handle, mustTick, kill);
@@ -2005,7 +2005,7 @@ public class Bus : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Bus_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Bus_setInaudibleBehavior(Handle, mustTick, kill);
@@ -2777,7 +2777,7 @@ public class Monotone : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Monotone_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Monotone_setInaudibleBehavior(Handle, mustTick, kill);
@@ -2960,7 +2960,7 @@ public class Noise : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Noise_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Noise_setInaudibleBehavior(Handle, mustTick, kill);
@@ -3143,7 +3143,7 @@ public class Openmpt : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Openmpt_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Openmpt_setInaudibleBehavior(Handle, mustTick, kill);
@@ -3353,7 +3353,7 @@ public class Queue : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Queue_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Queue_setInaudibleBehavior(Handle, mustTick, kill);
@@ -3625,7 +3625,7 @@ public class Sfxr : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Sfxr_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Sfxr_setInaudibleBehavior(Handle, mustTick, kill);
@@ -3808,7 +3808,7 @@ public class Speech : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Speech_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Speech_setInaudibleBehavior(Handle, mustTick, kill);
@@ -3991,7 +3991,7 @@ public class TedSid : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void TedSid_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		TedSid_setInaudibleBehavior(Handle, mustTick, kill);
@@ -4198,7 +4198,7 @@ public class Vic : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Vic_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Vic_setInaudibleBehavior(Handle, mustTick, kill);
@@ -4372,7 +4372,7 @@ public class Vizsn : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Vizsn_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Vizsn_setInaudibleBehavior(Handle, mustTick, kill);
@@ -4592,7 +4592,7 @@ public class Wav : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void Wav_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		Wav_setInaudibleBehavior(Handle, mustTick, kill);
@@ -4864,7 +4864,7 @@ public class WavStream : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern void WavStream_setInaudibleBehavior(IntPtr handle, bool mustTick, bool kill);
 
-	/// <summary>Set behavior for inaudible sounds</summary>
+	/// <summary>Set what happens to 3d sounds while they are too far away to be heard, see SetInaudibleBehavior</summary>
 	public override void SetInaudibleBehavior(bool mustTick, bool kill)
 	{
 		WavStream_setInaudibleBehavior(Handle, mustTick, kill);

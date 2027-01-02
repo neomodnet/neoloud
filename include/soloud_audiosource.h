@@ -129,6 +129,8 @@ public:
 	int mActiveFader;
 	// Current channel volumes, used to ramp the volume changes to avoid clicks
 	std::array<float, MAX_CHANNELS> mCurrentChannelVolume;
+	// Mixed the last time it was due, so it has to fade out if it is left out now
+	bool mMixed;
 	// ID of the sound source that generated this instance
 	unsigned int mAudioSourceID;
 	// Handle of the bus this audio instance is playing on. 0 for root.
@@ -172,6 +174,9 @@ public:
 
 	// Get N samples from the stream to the buffer. Report samples written.
 	virtual unsigned int getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize) = 0;
+	// Move ahead by this many samples without producing them. Returns false, without having moved, if fewer are left or if it wouldn't be a lot
+	// cheaper than getAudio, like in the base implementation.
+	virtual bool skip(unsigned int aSamples);
 	// Has the stream ended?
 	virtual bool hasEnded() = 0;
 	// Seek to certain place in the stream. Base implementation is generic "tape" seek (and slow).
@@ -298,7 +303,7 @@ public:
 	// Set a custom attenuator. Set to NULL to disable.
 	void set3dAttenuator(AudioAttenuator *aAttenuator);
 
-	// Set behavior for inaudible sounds
+	// Set what happens to 3d sounds while they are too far away to be heard, see Soloud::setInaudibleBehavior
 	void setInaudibleBehavior(bool aMustTick, bool aKill);
 
 	// Set time to jump to when looping

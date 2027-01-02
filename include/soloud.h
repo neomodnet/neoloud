@@ -454,9 +454,12 @@ public:
 	void setLooping(handle aVoiceHandle, bool aLooping);
 	// Set whether sound should auto-stop when it ends
 	void setAutoStop(handle aVoiceHandle, bool aAutoStop);
-	// Set current maximum active voice setting: how many voices are mixed at once. The ones above it are silent, and don't advance either.
+	// Set current maximum active voice setting: how many voices are mixed at once. If there are more, protected ones come first, then the ones
+	// with aMustTick set by setInaudibleBehavior, then the rest, and the louder ones first among each. The ones left out go on silently, and fade
+	// in from where they are by then once there is room. That takes very little CPU time for a Wav, but streams still have to be decoded.
 	result setMaxActiveVoiceCount(unsigned int aVoiceCount);
-	// Set behavior for inaudible sounds
+	// Set what happens to a 3d sound while it is too far away to be heard. By default it waits, and continues from there afterwards. With
+	// aMustTick it goes on silently instead. With aKill it is stopped, whether aMustTick is set or not.
 	void setInaudibleBehavior(handle aVoiceHandle, bool aMustTick, bool aKill);
 	// Set the global volume
 	void setGlobalVolume(float aVolume);
@@ -608,6 +611,8 @@ public:
 	                                              unsigned int aScratchSize, unsigned int &aWrapOffset, double &aWrapFrame);
 	unsigned int resampleVoicePrecise_internal(AudioSourceInstance *voice, float *outputBuffer, unsigned int outputSamples, unsigned int outputStride,
 	                                           double outputSampleRate, unsigned int resampler, float *scratchBuffer, unsigned int scratchSize);
+	// Advance a silent voice without reading its audio, if it can do that
+	bool skipVoice_internal(AudioSourceInstance *voice, unsigned int outputSamples, double outputSampleRate);
 	// Perform mixing for a specific bus. aScratch holds one voice's block, see VoiceScratch in soloud_mixing_internal.h
 	void mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize, float *aScratch, unsigned int aBus, float aSamplerate,
 	                     unsigned int aChannels, unsigned int aResampler);
@@ -726,10 +731,12 @@ public:
 	unsigned int **mVoiceGroup;
 	unsigned int mVoiceGroupCount;
 
-	// List of currently active voices
+	// List of currently active voices, followed by the ones above the limit
 	std::array<unsigned int, VOICE_COUNT> mActiveVoice;
 	// Number of currently active voices
 	unsigned int mActiveVoiceCount;
+	// Number of voices above the limit, which advance without being mixed
+	unsigned int mSilentVoiceCount;
 	// Active voices list needs to be recalculated
 	bool mActiveVoiceDirty;
 

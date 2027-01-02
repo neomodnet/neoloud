@@ -82,6 +82,7 @@ AudioSourceInstance::AudioSourceInstance()
       mStreamPosition(0.0f),
       mActiveFader(0),
       mCurrentChannelVolume(),
+      mMixed(false),
       mAudioSourceID(0),
       mBusHandle(UINT_MAX),
       mFilter(),
@@ -150,6 +151,11 @@ result AudioSourceInstance::init(AudioSource &aSource, int aPlayIndex)
 		mFlags |= AudioSourceInstance::DISABLE_AUTOSTOP;
 	}
 	return SO_NO_ERROR;
+}
+
+bool AudioSourceInstance::skip(unsigned int /*aSamples*/)
+{
+	return false;
 }
 
 result AudioSourceInstance::rewind()
