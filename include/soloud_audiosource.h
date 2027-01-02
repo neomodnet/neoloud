@@ -168,6 +168,18 @@ public:
 	unsigned int mLoopWrapIndex;
 	double mLoopWrapFrame;
 
+	// What it takes to loop without a click. The source's last sample so far, and the largest step between the samples up to it, say how far
+	// the sample at the loop point may be from it. The rest of that step, the jump, fades out after the loop point.
+	struct LoopSeam
+	{
+		float mLastSample;
+		float mLargestStep;
+		float mJump;
+	};
+	std::array<LoopSeam, MAX_CHANNELS> mLoopSeam;
+	bool mLoopSeamValid;              // Whether the last sample is the one before the next read
+	unsigned int mLoopSeamFadeFrames; // How many frames the jump is still fading for
+
 	// Time-stretch stage, engaged by the first tempo or pitch shift other than 1.0 (see Soloud::setTempo and soloud_timestretch.h)
 	std::unique_ptr<TimeStretcher> mStretcher;
 

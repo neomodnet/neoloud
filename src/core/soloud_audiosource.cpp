@@ -94,7 +94,10 @@ AudioSourceInstance::AudioSourceInstance()
       mPreciseSrcPosition(0.0),
       mLoopWrapPending(false),
       mLoopWrapIndex(0),
-      mLoopWrapFrame(0.0)
+      mLoopWrapFrame(0.0),
+      mLoopSeam(),
+      mLoopSeamValid(false),
+      mLoopSeamFadeFrames(0)
 {
 	// Default all volumes to 1.0 so sound behind N mix busses isn't super quiet.
 	mChannelVolume.fill(1.f);
@@ -410,6 +413,8 @@ void AudioSourceInstance::clearResampleBuffer()
 	mResampleBufferPos = RESAMPLE_HISTORY;
 	mPreciseSrcPosition = 0.0;
 	mLoopWrapPending = false;
+	mLoopSeamValid = false;
+	mLoopSeamFadeFrames = 0;
 }
 
 double AudioSourceInstance::getReadCursor(unsigned int aRead) const

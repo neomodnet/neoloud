@@ -463,4 +463,103 @@ void testSinc()
 	soloud.deinit();
 }
 
+// Test that loops which continue smoothly are played as they are, and that others don't click, wherever reads of the source happen to end
+void testLoopSeam()
+{
+	const unsigned int sampleRate = 44100;
+	const unsigned int maxMixSize = 512;
+	const unsigned int fadeFrames = 64;
+	const unsigned int outputFrames = 20000;
+	const double amplitude = 0.5;
+	const double panGain = std::sqrt(0.5); // of a centered sound
+
+	enum SHAPE
+	{
+		SMOOTH,
+		HIGH,   // close to half the sample rate, so neighboring samples are far apart
+		SQUARE, // with an edge at the seam, and others close to it
+		JUMP,   // from the lowest to the highest value
+		SHAPE_COUNT
+	};
+	const char *names[SHAPE_COUNT] = {"smooth", "high", "square", "jump"};
+
+	SoLoud::Soloud soloud;
+	SoLoud::result res = soloud.init(0, BACKEND, sampleRate, maxMixSize, 2);
+	CHECK_RES(res);
+	soloud.setPostClipScaler(1.0f);
+	alignas(32) float scratch[maxMixSize * 2];
+
+	for (unsigned int shape = 0; shape < SHAPE_COUNT; shape++)
+	{
+		double worstError = 0.0, worstFadeError = 0.0, worstStep = 0.0;
+		for (const unsigned int loopFrames : {512u, 1024u, 1000u, 1151u, 3001u})
+		{
+			// the channels differ, the second one never has a jump
+			std::vector<float> source((size_t)loopFrames * 2);
+			for (unsigned int i = 0; i < loopFrames; i++)
+			{
+				const double turn = 2.0 * M_PI * i / loopFrames;
+				double value = 0.0;
+				switch (shape)
+				{
+				case SMOOTH:
+					value = sin(turn * 5);
+					break;
+				case HIGH:
+					value = sin(turn * (loopFrames * 2 / 5)); // NOLINT(bugprone-integer-division)
+					break;
+				case SQUARE:
+					value = sin(turn * (loopFrames / 20) + 0.1) < 0.0 ? -1.0 : 1.0; // NOLINT(bugprone-integer-division)
+					break;
+				default:
+					value = cos(turn * 0.5);
+					break;
+				}
+				source[i] = (float)(amplitude * value);
+				source[(size_t)loopFrames + i] = (float)(amplitude * sin(turn));
+			}
+			SoLoud::Wav wav;
+			res = wav.loadRawWave(source.data(), loopFrames * 2, (float)sampleRate, 2, true, false);
+			CHECK_RES(res);
+			wav.setLooping(true);
+
+			for (const unsigned int mixSize : {64u, 333u, 512u})
+			{
+				soloud.play(wav, 1.0f);
+				double previous[2]{};
+				for (unsigned int frame = 0; frame < outputFrames;)
+				{
+					soloud.mix(scratch, mixSize);
+					for (unsigned int i = 0; i < mixSize; i++, frame++)
+					{
+						const unsigned int at = frame % loopFrames;
+						for (unsigned int ch = 0; ch < 2; ch++)
+						{
+							const double value = scratch[i * 2 + ch] / panGain;
+							const double step = std::abs(value - previous[ch]);
+							previous[ch] = value;
+							if (frame < maxMixSize)
+								continue; // the volume ramps up
+							const double error = std::abs(value - source[(size_t)ch * loopFrames + at]);
+							double &worst = at < fadeFrames ? worstFadeError : worstError;
+							if (shape != JUMP || ch == 1 || at >= fadeFrames)
+								worst = std::max(worst, error);
+							worstStep = std::max(worstStep, step);
+						}
+					}
+				}
+				soloud.stopAll();
+			}
+		}
+		PRINTINFO("Loop seam, %s: max error %g, %g after the seam, largest step %g\n", names[shape], worstError, worstFadeError, worstStep);
+		CHECK(worstError < 0.000001);
+		CHECK(worstFadeError < 0.001 * amplitude);
+		if (shape == JUMP)
+		{
+			CHECK(worstStep < 0.05 * amplitude);
+		}
+	}
+	soloud.deinit();
+}
+
 // NOLINTEND(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)

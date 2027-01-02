@@ -248,6 +248,7 @@ static const TestEntry gTestTable[] = {
     {.name = "catmullrom",     .func = testCatmullRom,              .isBench = false, .usesLastKnown = false},
     {.name = "unity",          .func = testUnityRate,               .isBench = false, .usesLastKnown = false},
     {.name = "sinc",           .func = testSinc,                    .isBench = false, .usesLastKnown = false},
+    {.name = "loopseam",       .func = testLoopSeam,                .isBench = false, .usesLastKnown = false},
     {.name = "planar",         .func = testPlanarMix,               .isBench = false, .usesLastKnown = false},
     {.name = "timestretch",    .func = testTimeStretch,             .isBench = false, .usesLastKnown = false},
     {.name = "bench",          .func = testSpeedThings,             .isBench = true,  .usesLastKnown = false},

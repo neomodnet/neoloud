@@ -231,6 +231,7 @@ void testMixer();
 void testCatmullRom();
 void testUnityRate();
 void testSinc();
+void testLoopSeam();
 void testPlanarMix();
 void testTimeStretch();
 void testSpeedThings();

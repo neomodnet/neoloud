@@ -539,27 +539,82 @@ float *Soloud::calcFFT()
 	return mFFTData.data();
 }
 
+namespace
+{
+// ~1.5ms at 44.1kHz, long enough to eliminate clicks, but short enough to not be noticeable
+constexpr unsigned int LOOP_SEAM_FADE_FRAMES = 64;
+// how many steps between samples on each side of a loop seam tell what is normal there
+constexpr unsigned int LOOP_SEAM_STEPS = 16;
+
+// The largest step between neighbors among these samples
+float largestStep(const float *aSamples, unsigned int aCount)
+{
+	float largest = 0.0f;
+	for (unsigned int i = 1; i < aCount; i++)
+		largest = std::max(largest, std::abs(aSamples[i] - aSamples[i - 1]));
+	return largest;
+}
+
+// The same for the last of aCount samples
+float largestFinalStep(const float *aSamples, unsigned int aCount)
+{
+	const unsigned int count = std::min(aCount, LOOP_SEAM_STEPS + 1);
+	return largestStep(aSamples + aCount - count, count);
+}
+
+// Go on fading out the jump at the last loop seam
+void fadeLoopJump(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aFrames, unsigned int aStride)
+{
+	const unsigned int frames = std::min(aFrames, aVoice->mLoopSeamFadeFrames);
+	for (size_t ch = 0; frames > 0 && ch < aVoice->mChannels; ch++)
+	{
+		const float step = aVoice->mLoopSeam[ch].mJump / LOOP_SEAM_FADE_FRAMES;
+		if (step == 0.0f)
+			continue;
+		for (unsigned int i = 0; i < frames; i++)
+			aBuffer[ch * aStride + i] -= step * (float)(aVoice->mLoopSeamFadeFrames - i);
+	}
+	aVoice->mLoopSeamFadeFrames -= frames;
+}
+
+// The source went back to its loop point after aSeam of the aFrames frames in aBuffer: find out how much of the step there is a jump, which
+// wouldn't fit in with the steps around it, and start to fade it out. A loop that continues smoothly stays as it is.
+void joinLoopSeam(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aSeam, unsigned int aFrames, unsigned int aStride)
+{
+	if (aSeam == 0 && !aVoice->mLoopSeamValid)
+		return; // nothing came before it
+
+	for (size_t ch = 0; ch < aVoice->mChannels; ch++)
+	{
+		AudioSourceInstance::LoopSeam &seam = aVoice->mLoopSeam[ch];
+		const float *start = aBuffer + ch * aStride + aSeam;
+		float last = seam.mLastSample;
+		float usual = largestStep(start, std::min(aFrames - aSeam, LOOP_SEAM_STEPS + 1));
+		if (aSeam > 0)
+		{
+			last = start[-1];
+			usual = std::max(usual, largestFinalStep(start - aSeam, aSeam));
+		}
+		if (aSeam <= LOOP_SEAM_STEPS && aVoice->mLoopSeamValid)
+			usual = std::max(usual, seam.mLargestStep);
+		const float step = start[0] - last;
+		seam.mJump = step - std::clamp(step, -usual, usual);
+	}
+	aVoice->mLoopSeamFadeFrames = LOOP_SEAM_FADE_FRAMES;
+	fadeLoopJump(aVoice, aBuffer + aSeam, aFrames - aSeam, aStride);
+}
+} // namespace
+
 unsigned int Soloud::readSourceFrames_internal(AudioSourceInstance *voice, float *aBuffer, unsigned int aFrames, unsigned int aStride, float *aScratch,
                                                unsigned int aScratchSize, unsigned int &aWrapOffset, double &aWrapFrame)
 {
 	aWrapOffset = UINT_MAX;
 	unsigned int samplesRead = voice->getAudio(aBuffer, aFrames, aStride);
+	fadeLoopJump(voice, aBuffer, samplesRead, aStride);
 
 	// Handle looping: continue reading from loop point if we reach the end
 	if (samplesRead < aFrames && (voice->mFlags & AudioSourceInstance::LOOPING))
 	{
-		// crossfade ~1.5ms at 44.1kHz, long enough to eliminate clicks, but short enough to not be noticeable
-		const unsigned int LOOP_CROSSFADE_SAMPLES = 64;
-
-		unsigned int preLoopSamples = samplesRead;
-
-		// Save the last sample per channel for crossfade continuity
-		float lastEndSamples[MAX_CHANNELS];
-		for (unsigned int ch = 0; ch < voice->mChannels; ch++)
-		{
-			lastEndSamples[ch] = (preLoopSamples > 0) ? aBuffer[ch * aStride + preLoopSamples - 1] : 0.0f;
-		}
-
 		// the generic tape seek discards audio into the scratch it is given, so hand it the scratch rather than the buffer holding the
 		// pre-loop samples (when there is such space)
 		float *seekScratch = aScratchSize >= voice->mChannels ? aScratch : aBuffer;
@@ -611,28 +666,18 @@ unsigned int Soloud::readSourceFrames_internal(AudioSourceInstance *voice, float
 				memcpy(aBuffer + ch * aStride + samplesRead, aScratch + ch * remaining, loopSamples * sizeof(float));
 			}
 
-			// Apply crossfade at the loop boundary (only on the first iteration after seeking)
-			if (samplesRead == preLoopSamples && preLoopSamples > 0 && loopSamples > 0)
-			{
-				unsigned int crossfadeLen = (loopSamples < LOOP_CROSSFADE_SAMPLES) ? loopSamples : LOOP_CROSSFADE_SAMPLES;
-
-				for (size_t ch = 0; ch < voice->mChannels; ch++)
-				{
-					float lastEndSample = lastEndSamples[ch];
-					float *loopStart = aBuffer + ch * aStride + preLoopSamples;
-
-					for (unsigned int i = 0; i < crossfadeLen; i++)
-					{
-						// t=0 at boundary (output = lastEndSample), t=1 at end (output = loopStart)
-						float t = (float)(i + 1) / (float)(crossfadeLen + 1);
-						// Fade from the last end sample into the loop samples
-						loopStart[i] = lastEndSample * (1.0f - t) + loopStart[i] * t;
-					}
-				}
-			}
-
+			joinLoopSeam(voice, aBuffer, samplesRead, samplesRead + loopSamples, aStride);
 			samplesRead += loopSamples;
 		}
+	}
+
+	// the next read may begin at the loop point
+	voice->mLoopSeamValid = samplesRead > 0 && (voice->mFlags & AudioSourceInstance::LOOPING);
+	for (size_t ch = 0; voice->mLoopSeamValid && ch < voice->mChannels; ch++)
+	{
+		const float *samples = aBuffer + ch * aStride;
+		voice->mLoopSeam[ch].mLastSample = samples[samplesRead - 1];
+		voice->mLoopSeam[ch].mLargestStep = largestFinalStep(samples, samplesRead);
 	}
 
 	return samplesRead;
@@ -926,6 +971,8 @@ bool Soloud::skipVoice_internal(AudioSourceInstance *voice, unsigned int outputS
 			memset(voice->getResampleBuffer(ch), 0, AudioSourceInstance::RESAMPLE_HISTORY * sizeof(float));
 		voice->mResampleBufferFill = AudioSourceInstance::RESAMPLE_HISTORY;
 		voice->mResampleBufferPos = AudioSourceInstance::RESAMPLE_HISTORY;
+		voice->mLoopSeamValid = false;
+		voice->mLoopSeamFadeFrames = 0;
 	}
 	voice->mPreciseSrcPosition = position - consumed;
 	voice->mStreamPosition += advance / voice->mBaseSamplerate;
