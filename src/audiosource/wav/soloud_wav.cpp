@@ -22,11 +22,15 @@ freely, subject to the following restrictions:
    distribution.
 */
 
+#include <algorithm>
+#include <climits>
 #include <cstddef>
+#include <memory>
+#include <new>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <vector>
 
 #include "dr_flac.h"
 #include "dr_mp3.h"
@@ -44,6 +48,83 @@ freely, subject to the following restrictions:
 namespace SoLoud
 {
 
+namespace // static
+{
+
+// Channel-separated samples while they are being decoded
+struct PlanarBuffer
+{
+	std::unique_ptr<float[]> mData;
+	size_t mFrames{0}; // per channel
+	unsigned int mChannels;
+
+	// makes space for aFrames frames per channel, and keeps the first aKeep of them
+	result resize(size_t aFrames, size_t aKeep)
+	{
+		if (aFrames > SIZE_MAX / sizeof(float) / mChannels)
+			return OUT_OF_MEMORY;
+		std::unique_ptr<float[]> data(new (std::nothrow) float[aFrames * mChannels]);
+		if (!data)
+			return OUT_OF_MEMORY;
+		for (unsigned int ch = 0; aKeep > 0 && ch < mChannels; ch++)
+			memcpy(data.get() + ch * aFrames, mData.get() + ch * mFrames, aKeep * sizeof(float));
+		mData = std::move(data);
+		mFrames = aFrames;
+		return SO_NO_ERROR;
+	}
+};
+
+// Decodes a whole file into aWav. aReadFrames(frames, buffer) writes interleaved samples in aFileChannels channels, and returns how many frames it
+// got, which are fewer than it was asked for only at the end. aFrames is what the file claims to hold: it may hold less, and if the claim is only
+// an estimate also more, so nothing but aReadFrames decides how much there is.
+template <typename ReadFrames>
+result decodeFile(Wav &aWav, uint64_t aFrames, bool aEstimated, unsigned int aFileChannels, ReadFrames aReadFrames)
+{
+	float interleaved[SAMPLE_GRANULARITY * MAX_CHANNELS];
+	const size_t interleavedSize = sizeof(interleaved) / sizeof(float);
+	if (aFrames > UINT_MAX || aFileChannels == 0 || aFileChannels > interleavedSize)
+		return FILE_LOAD_FAILED;
+	const size_t blockFrames = std::min<size_t>(SAMPLE_GRANULARITY, interleavedSize / aFileChannels);
+
+	PlanarBuffer planar{.mData = nullptr, .mFrames = 0, .mChannels = std::min<unsigned int>(aFileChannels, MAX_CHANNELS)};
+	result res = planar.resize(std::max<size_t>((size_t)aFrames, blockFrames), 0);
+	if (res != SO_NO_ERROR)
+		return res;
+
+	size_t decoded = 0;
+	while (aEstimated || decoded < aFrames)
+	{
+		const size_t wanted = aEstimated ? blockFrames : std::min<size_t>(blockFrames, (size_t)aFrames - decoded);
+		const size_t got = aReadFrames(wanted, interleaved);
+		if (got > UINT_MAX - decoded)
+			return FILE_LOAD_FAILED;
+		if (got > planar.mFrames - decoded && (res = planar.resize(planar.mFrames + std::max(planar.mFrames, got), decoded)) != SO_NO_ERROR)
+			return res;
+		for (unsigned int ch = 0; ch < planar.mChannels; ch++)
+		{
+			float *dest = planar.mData.get() + ch * planar.mFrames + decoded;
+			for (size_t i = 0; i < got; i++)
+				dest[i] = interleaved[i * aFileChannels + ch];
+		}
+		decoded += got;
+		if (got < wanted)
+			break;
+	}
+
+	if (decoded == 0)
+		return FILE_LOAD_FAILED;
+	// the channels have to follow each other without a gap
+	if (decoded != planar.mFrames && (res = planar.resize(decoded, decoded)) != SO_NO_ERROR)
+		return res;
+
+	aWav.mChannels = planar.mChannels;
+	aWav.mSampleCount = (unsigned int)decoded;
+	aWav.mData = planar.mData.release();
+	return SO_NO_ERROR;
+}
+
+} // namespace
+
 unsigned int WavInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize)
 {
 	if (mParent->mData == nullptr)
@@ -57,7 +138,7 @@ unsigned int WavInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, 
 	unsigned int i;
 	for (i = 0; i < mChannels; i++)
 	{
-		memcpy(aBuffer + i * aBufferSize, mParent->mData + mOffset + i * mParent->mSampleCount, sizeof(float) * copylen);
+		memcpy(aBuffer + i * aBufferSize, mParent->mData + mOffset + (size_t)i * mParent->mSampleCount, sizeof(float) * copylen);
 	}
 
 	mOffset += copylen;
@@ -103,40 +184,12 @@ result Wav::loadwav(MemoryFile *aReader)
 		return FILE_LOAD_FAILED;
 	}
 
-	drwav_uint64 samples = decoder.totalPCMFrameCount;
-
-	if (!samples)
-	{
-		drwav_uninit(&decoder);
-		return FILE_LOAD_FAILED;
-	}
-
-	mChannels = (unsigned int)decoder.channels;
-	if (mChannels > MAX_CHANNELS)
-		mChannels = MAX_CHANNELS;
-
 	mBaseSamplerate = (float)decoder.sampleRate;
-	mSampleCount = (unsigned int)samples;
-	mData = new float[(size_t)(mSampleCount * mChannels)];
-	memset(mData, 0, (size_t)(mSampleCount * mChannels) * sizeof(float));
-
-	unsigned int i, j, k;
-	for (i = 0; i < mSampleCount; i += SAMPLE_GRANULARITY)
-	{
-		float tmp[SAMPLE_GRANULARITY * MAX_CHANNELS];
-		unsigned int blockSize = (mSampleCount - i) > SAMPLE_GRANULARITY ? SAMPLE_GRANULARITY : mSampleCount - i;
-		drwav_read_pcm_frames_f32(&decoder, blockSize, tmp);
-		for (j = 0; j < blockSize; j++)
-		{
-			for (k = 0; k < mChannels; k++)
-			{
-				mData[k * mSampleCount + i + j] = tmp[j * mChannels + k];
-			}
-		}
-	}
+	const result res = decodeFile(*this, decoder.totalPCMFrameCount, false, decoder.channels,
+	                              [&](size_t aFrames, float *aBuffer) { return (size_t)drwav_read_pcm_frames_f32(&decoder, aFrames, aBuffer); });
 	drwav_uninit(&decoder);
 
-	return SO_NO_ERROR;
+	return res;
 }
 
 result Wav::loadogg(MemoryFile *aReader)
@@ -178,52 +231,15 @@ result Wav::loadogg(MemoryFile *aReader)
 	}
 
 	stb_vorbis_info info = stb_vorbis_get_info(vorbis);
-	unsigned int estimatedSamples = stb_vorbis_stream_length_in_samples(vorbis);
-
-	mChannels = (unsigned int)info.channels;
-	if (mChannels > MAX_CHANNELS)
-		mChannels = MAX_CHANNELS;
 
 	mBaseSamplerate = (float)info.sample_rate;
-
-	// collect data in interleaved format first, then reorganize to planar
-	// calling stb_vorbis_get_frame_float does not add up to stb_vorbis_stream_length_in_samples, in some edge cases
-	std::vector<float> interleavedData;
-	interleavedData.reserve(static_cast<size_t>(estimatedSamples) * mChannels);
-
-	while (true)
-	{
-		float **outputs;
-		int n = stb_vorbis_get_frame_float(vorbis, nullptr, &outputs);
-		if (n == 0)
-		{
-			break;
-		}
-
-		for (int sample = 0; sample < n; sample++)
-		{
-			for (unsigned int ch = 0; ch < mChannels; ch++)
-			{
-				interleavedData.push_back(outputs[ch][sample]);
-			}
-		}
-	}
-
+	// stb_vorbis_stream_length_in_samples does not add up to what can be decoded, in some edge cases
+	const result res = decodeFile(*this, stb_vorbis_stream_length_in_samples(vorbis), true, (unsigned int)info.channels, [&](size_t aFrames, float *aBuffer) {
+		return (size_t)stb_vorbis_get_samples_float_interleaved(vorbis, info.channels, aBuffer, (int)aFrames * info.channels);
+	});
 	stb_vorbis_close(vorbis);
 
-	mSampleCount = interleavedData.size() / mChannels;
-	mData = new float[static_cast<size_t>(mSampleCount * mChannels)];
-
-	// convert back to planar
-	for (unsigned int sample = 0; sample < mSampleCount; sample++)
-	{
-		for (unsigned int ch = 0; ch < mChannels; ch++)
-		{
-			mData[sample + ch * mSampleCount] = interleavedData[sample * mChannels + ch];
-		}
-	}
-
-	return 0;
+	return res;
 }
 
 result Wav::loadmpg123(MemoryFile *aReader)
@@ -243,39 +259,12 @@ result Wav::loadmpg123(MemoryFile *aReader)
 		return FILE_LOAD_FAILED;
 	}
 
-	mChannels = (unsigned int)channels;
-	if (mChannels > MAX_CHANNELS)
-		mChannels = MAX_CHANNELS;
-
 	mBaseSamplerate = (float)sampleRate;
-	mSampleCount = (unsigned int)totalFrames;
-	mData = new float[(size_t)(mSampleCount * mChannels)];
-	memset(mData, 0, (size_t)(mSampleCount * mChannels) * sizeof(float));
-
-	unsigned int i, j, k;
-	for (i = 0; i < mSampleCount; i += SAMPLE_GRANULARITY)
-	{
-		float tmp[SAMPLE_GRANULARITY * MAX_CHANNELS];
-		unsigned int blockSize = (mSampleCount - i) > SAMPLE_GRANULARITY ? SAMPLE_GRANULARITY : mSampleCount - i;
-		size_t framesRead = MPG123::readFrames(decoder, blockSize, tmp);
-
-		if (framesRead == 0)
-			break;
-
-		for (j = 0; j < framesRead; j++)
-		{
-			for (k = 0; k < mChannels; k++)
-			{
-				mData[k * mSampleCount + i + j] = tmp[j * mChannels + k];
-			}
-		}
-
-		if (framesRead < blockSize)
-			break;
-	}
-
+	const result res = decodeFile(*this, (uint64_t)totalFrames, false, (unsigned int)channels,
+	                              [&](size_t aFrames, float *aBuffer) { return MPG123::readFrames(decoder, aFrames, aBuffer); });
 	MPG123::close(decoder);
-	return SO_NO_ERROR;
+
+	return res;
 }
 
 result Wav::loaddrmp3(MemoryFile *aReader)
@@ -287,42 +276,15 @@ result Wav::loaddrmp3(MemoryFile *aReader)
 		return FILE_LOAD_FAILED;
 	}
 
-	drmp3_uint64 samples = drmp3_get_pcm_frame_count(&decoder);
-
-	if (!samples)
-	{
-		drmp3_uninit(&decoder);
-		return FILE_LOAD_FAILED;
-	}
-
-	mChannels = (unsigned int)decoder.channels;
-	if (mChannels > MAX_CHANNELS)
-		mChannels = MAX_CHANNELS;
-
-	mBaseSamplerate = (float)decoder.sampleRate;
-	mSampleCount = (unsigned int)samples;
-	mData = new float[(size_t)(mSampleCount * mChannels)];
-	memset(mData, 0, (size_t)(mSampleCount * mChannels) * sizeof(float));
-
+	const drmp3_uint64 samples = drmp3_get_pcm_frame_count(&decoder);
 	drmp3_seek_to_pcm_frame(&decoder, 0);
 
-	unsigned int i, j, k;
-	for (i = 0; i < mSampleCount; i += SAMPLE_GRANULARITY)
-	{
-		float tmp[SAMPLE_GRANULARITY * MAX_CHANNELS];
-		unsigned int blockSize = (mSampleCount - i) > SAMPLE_GRANULARITY ? SAMPLE_GRANULARITY : mSampleCount - i;
-		drmp3_read_pcm_frames_f32(&decoder, blockSize, tmp);
-		for (j = 0; j < blockSize; j++)
-		{
-			for (k = 0; k < mChannels; k++)
-			{
-				mData[k * mSampleCount + i + j] = tmp[j * mChannels + k];
-			}
-		}
-	}
+	mBaseSamplerate = (float)decoder.sampleRate;
+	const result res = decodeFile(*this, samples, false, decoder.channels,
+	                              [&](size_t aFrames, float *aBuffer) { return (size_t)drmp3_read_pcm_frames_f32(&decoder, aFrames, aBuffer); });
 	drmp3_uninit(&decoder);
 
-	return SO_NO_ERROR;
+	return res;
 }
 
 result Wav::loadflac(MemoryFile *aReader)
@@ -334,42 +296,12 @@ result Wav::loadflac(MemoryFile *aReader)
 		return FILE_LOAD_FAILED;
 	}
 
-	drflac_uint64 samples = decoder->totalPCMFrameCount;
-
-	if (!samples)
-	{
-		drflac_close(decoder);
-		return FILE_LOAD_FAILED;
-	}
-
-	mChannels = (unsigned int)decoder->channels;
-	if (mChannels > MAX_CHANNELS)
-		mChannels = MAX_CHANNELS;
-
 	mBaseSamplerate = (float)decoder->sampleRate;
-	mSampleCount = (unsigned int)samples;
-	mData = new float[(size_t)(mSampleCount * mChannels)];
-	memset(mData, 0, (size_t)(mSampleCount * mChannels) * sizeof(float));
-
-	drflac_seek_to_pcm_frame(decoder, 0);
-
-	unsigned int i, j, k;
-	for (i = 0; i < mSampleCount; i += SAMPLE_GRANULARITY)
-	{
-		float tmp[SAMPLE_GRANULARITY * MAX_CHANNELS];
-		unsigned int blockSize = (mSampleCount - i) > SAMPLE_GRANULARITY ? SAMPLE_GRANULARITY : mSampleCount - i;
-		drflac_read_pcm_frames_f32(decoder, blockSize, tmp);
-		for (j = 0; j < blockSize; j++)
-		{
-			for (k = 0; k < mChannels; k++)
-			{
-				mData[k * mSampleCount + i + j] = tmp[j * mChannels + k];
-			}
-		}
-	}
+	const result res = decodeFile(*this, decoder->totalPCMFrameCount, false, decoder->channels,
+	                              [&](size_t aFrames, float *aBuffer) { return (size_t)drflac_read_pcm_frames_f32(decoder, aFrames, aBuffer); });
 	drflac_close(decoder);
 
-	return SO_NO_ERROR;
+	return res;
 }
 
 result Wav::loadffmpeg(MemoryFile *aReader)
