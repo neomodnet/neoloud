@@ -78,6 +78,7 @@ struct FFmpegDecoder
 	int64_t startPts;       // timestamp of frame 0
 	int64_t firstPacketPts; // can be before that, the decoder needs these packets but there is no output for them
 	AVChannelLayout channelLayout;
+	AVSampleFormat sampleFormat;
 
 	// frame buffering for partial reads
 	float *frameBuffer;
@@ -232,12 +233,19 @@ static void convertFrameToBuffer(FFmpegDecoder *decoder)
 		decoder->frameBufferSize = requiredSize;
 	}
 
-	if (decoder->codecContext->sample_fmt == AV_SAMPLE_FMT_FLTP)
+	// the format can change in the middle of a (damaged) file. missing channels are filled with the last one
+	const unsigned int frameChannels = (unsigned int)decoder->frame->ch_layout.nb_channels;
+	const bool planar = av_sample_fmt_is_planar(decoder->sampleFormat);
+	if (decoder->frame->format != decoder->sampleFormat || frameChannels == 0 || (!planar && frameChannels != channels))
+	{
+		memset(decoder->frameBuffer, 0, requiredSize * sizeof(float));
+	}
+	else if (decoder->sampleFormat == AV_SAMPLE_FMT_FLTP)
 	{
 		// direct copy from planar float data
 		for (unsigned int ch = 0; ch < channels; ch++)
 		{
-			float *src = (float *)decoder->frame->data[ch];
+			float *src = (float *)decoder->frame->data[std::min(ch, frameChannels - 1)];
 			float *dst = decoder->frameBuffer + ch * samples;
 			memcpy(dst, src, samples * sizeof(float));
 		}
@@ -246,11 +254,11 @@ static void convertFrameToBuffer(FFmpegDecoder *decoder)
 	{
 		// convert via resampler
 		const uint8_t *inputData[MAX_CHANNELS];
-		if (av_sample_fmt_is_planar(decoder->codecContext->sample_fmt))
+		if (planar)
 		{
 			for (unsigned int ch = 0; ch < channels; ch++)
 			{
-				inputData[ch] = decoder->frame->data[ch];
+				inputData[ch] = decoder->frame->data[std::min(ch, frameChannels - 1)];
 			}
 		}
 		else
@@ -419,6 +427,7 @@ FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot)
 
 	decoder->channels = decoder->channelLayout.nb_channels;
 	decoder->sampleRate = codecpar->sample_rate;
+	decoder->sampleFormat = decoder->codecContext->sample_fmt;
 	decoder->currentFrame = 0;
 	decoder->endOfStream = false;
 	decoder->seekable = (decoder->formatContext->pb && decoder->formatContext->pb->seekable);
