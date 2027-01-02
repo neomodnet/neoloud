@@ -221,6 +221,7 @@ void test3d();
 void testFilters();
 void testCore();
 void testLifetimes();
+void testMemory();
 void testSpeech();
 void testPosition();
 void testLoudness();
