@@ -26,5 +26,13 @@ cmake --build build --parallel
 cd examples/csharp && dotnet run -- play song.ogg 1.5
 ```
 
+C programs can use the C API (`soloud_c.h`) without linking to the C++ runtime themselves. They link to `soloud_nocxx` instead of `soloud`, for example with `SoLoud::soloud_nocxx` in CMake, or with pkg-config (static builds only):
+
+```bash
+cc main.c $(pkg-config --cflags --static --libs soloud-nocxx)
+```
+
+Programs which contain C++ code themselves, or link to static C++ libraries, have to use the normal `soloud` library.
+
 Official site with documentation can be found at:
  http://soloud-audio.com

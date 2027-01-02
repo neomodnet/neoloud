@@ -15,6 +15,7 @@ option(SOLOUD_TESTS "Build test executables" OFF)
 option(SOLOUD_EXAMPLES "Build the C++ examples" OFF)
 option(SOLOUD_ASAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(SOLOUD_TSAN "Enable ThreadSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(SOLOUD_NOCXX "Provide the soloud_nocxx library, for C programs which do without the C++ runtime" ON)
 option(SOLOUD_WITH_SSE2 "Enable SSE2 SIMD optimizations" ON)
 option(SOLOUD_WITH_AVX2 "Enable AVX2 SIMD optimizations" ON)
 option(SOLOUD_WITH_ASIO "Build the ASIO backend (Windows only, needs the Steinberg ASIO SDK headers)" OFF)
@@ -375,6 +376,29 @@ elseif(UNIX)
     endif()
 endif()
 
+# what c programs link to instead of soloud, to do without the c++ runtime library
+if(SOLOUD_NOCXX AND NOT (BUILD_SHARED_LIBS OR MSVC OR EMSCRIPTEN))
+    add_library(soloud_nocxx_runtime STATIC src/nocxx/soloud_nocxx.c)
+    set_target_properties(soloud_nocxx_runtime PROPERTIES OUTPUT_NAME soloud_nocxx C_VISIBILITY_PRESET hidden)
+
+    # refers to the files instead of the targets, because cmake links whatever uses a c++ target to the c++ runtime.
+    # the runtime has to come after soloud, whose undefined symbols it resolves, and only c++ links to libm by default
+    get_target_property(SOLOUD_DEPENDENCIES soloud LINK_LIBRARIES)
+    add_library(soloud_nocxx INTERFACE)
+    add_dependencies(soloud_nocxx soloud soloud_nocxx_runtime)
+    target_include_directories(soloud_nocxx INTERFACE $<TARGET_PROPERTY:soloud,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_link_libraries(soloud_nocxx INTERFACE
+        $<TARGET_FILE:$<TARGET_NAME:soloud>>
+        $<TARGET_FILE:$<TARGET_NAME:soloud_nocxx_runtime>>
+        ${SOLOUD_DEPENDENCIES}
+        m
+    )
+elseif(SOLOUD_NOCXX)
+    # nothing to add: a shared library brings the c++ runtime along, and msvc and emscripten link to it by themselves
+    add_library(soloud_nocxx INTERFACE)
+    target_link_libraries(soloud_nocxx INTERFACE soloud)
+endif()
+
 # regenerates the c api and its c# bindings from the c++ headers (only when asked to: the generated files are checked in)
 add_executable(soloud_codegen EXCLUDE_FROM_ALL src/tools/codegen/main.cpp)
 find_program(CLANG_FORMAT clang-format)
@@ -468,6 +492,8 @@ endif()
 include(GNUInstallDirs)
 
 # .pc generation
+set(SOLOUD_PC_NAME "SoLoud")
+set(SOLOUD_PC_LIBS "-lsoloud")
 set(SOLOUD_PC_REQUIRES "")
 set(SOLOUD_PC_REQUIRES_PRIVATE "")
 set(SOLOUD_PC_LIBS_PRIVATE ${CMAKE_THREAD_LIBS_INIT})
@@ -502,6 +528,30 @@ install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/soloud.pc"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
 )
+
+if(TARGET soloud_nocxx_runtime)
+    # not a package which requires soloud, because pkg-config would put that after soloud_nocxx
+    set(SOLOUD_PC_NAME "SoLoud (without the C++ runtime)")
+    set(SOLOUD_PC_LIBS "-lsoloud -lsoloud_nocxx")
+    set(SOLOUD_PC_LIBS_PRIVATE "${SOLOUD_PC_LIBS_PRIVATE} -lm")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/soloud.pc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/soloud-nocxx.pc"
+        @ONLY
+    )
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/soloud-nocxx.pc"
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
+    )
+    install(TARGETS soloud_nocxx_runtime
+        EXPORT SoLoudTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+endif()
+
+if(SOLOUD_NOCXX)
+    install(TARGETS soloud_nocxx EXPORT SoLoudTargets)
+endif()
 
 install(TARGETS soloud
     EXPORT SoLoudTargets
@@ -551,6 +601,7 @@ message(STATUS "  Build tests: ${SOLOUD_TESTS}")
 message(STATUS "  Build examples: ${SOLOUD_EXAMPLES}")
 message(STATUS "  AddressSanitizer: ${SOLOUD_ASAN}")
 message(STATUS "  ThreadSanitizer: ${SOLOUD_TSAN}")
+message(STATUS "  soloud_nocxx library: ${SOLOUD_NOCXX}")
 message(STATUS "  SDL3 support: ${SOLOUD_WITH_SDL3}")
 message(STATUS "  libmpg123 support: ${SOLOUD_WITH_LIBMPG123}")
 message(STATUS "  ffmpeg support: ${SOLOUD_WITH_FFMPEG}")

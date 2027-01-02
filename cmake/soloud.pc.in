@@ -3,13 +3,13 @@ exec_prefix=${prefix}
 libdir=@CMAKE_INSTALL_FULL_LIBDIR@
 includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@
 
-Name: SoLoud
+Name: @SOLOUD_PC_NAME@
 Description: @PROJECT_DESCRIPTION@
 Version: @PROJECT_VERSION@
 URL: https://github.com/neomodnet/neoloud
 
 Requires: @SOLOUD_PC_REQUIRES@
 Requires.private: @SOLOUD_PC_REQUIRES_PRIVATE@
-Libs: -L${libdir} -lsoloud
+Libs: -L${libdir} @SOLOUD_PC_LIBS@
 Libs.private: @SOLOUD_PC_LIBS_PRIVATE@
 Cflags: -I${includedir}
