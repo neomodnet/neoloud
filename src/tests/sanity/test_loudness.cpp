@@ -131,7 +131,7 @@ void testFFmpegLifetime()
 		sine[i] = 0.5f * std::sin(2.0f * (float)M_PI * 440.0f * (float)i / (float)sampleRate);
 	std::vector<unsigned char> wavFile = makeWavFile(sine, sampleRate);
 
-	SoLoud::WavStream stream(/*preferFFmpeg=*/true);
+	SoLoud::WavStream stream(SoLoud::WavStream::PREFER_FFMPEG);
 	SoLoud::result res;
 	{
 		// this is what loads the libraries, some of whose own dependencies leak a bit when they are unloaded again
@@ -156,7 +156,7 @@ void testFFmpegLifetime()
 			SoLoud::Soloud soloud;
 			res = soloud.init(0, SoLoud::Soloud::NULLDRIVER);
 			CHECK(res == SoLoud::SO_NO_ERROR);
-			SoLoud::WavStream other(/*preferFFmpeg=*/true);
+			SoLoud::WavStream other(SoLoud::WavStream::PREFER_FFMPEG);
 			res = other.loadMem(wavFile.data(), (unsigned int)wavFile.size(), false, false);
 			CHECK(res == SoLoud::SO_NO_ERROR);
 			CHECK(other.mFiletype == SoLoud::WAVSTREAM_FFMPEG);

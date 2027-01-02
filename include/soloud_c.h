@@ -178,6 +178,10 @@ extern "C"
 		VIC_MAX_REGS = 4,
 		WAVESHAPERFILTER_WET = 0,
 		WAVESHAPERFILTER_AMOUNT = 1,
+		// Try FFmpeg (if it is available) before the other decoders, rather than after them
+		WAVSTREAM_PREFER_FFMPEG = 1,
+		// Find out the exact length when loading. This can read the whole file, which takes longer
+		WAVSTREAM_PRESCAN = 2,
 		// No error
 		SOLOUD_SO_NO_ERROR = 0,
 		// Some parameter is invalid
@@ -1430,9 +1434,9 @@ extern "C"
 	 */
 	void WavStream_destroy(WavStream *aWavStream);
 	// Decodes while playing, which suits music and other long sounds.
-	// preferFFmpeg tries FFmpeg (if it is available) before the other decoders, rather than after them.
+	// aFlags can change which decoders are tried first, and make it find out the exact length.
 	WavStream *WavStream_create(void);
-	WavStream *WavStream_createEx(int preferFFmpeg /* = 0 */);
+	WavStream *WavStream_createEx(unsigned int aFlags /* = 0 */);
 	// Stream from a WAV, Ogg Vorbis, FLAC or MP3 file (path in UTF-8), or anything else that FFmpeg can decode, if it is available. Every voice
 	// opens the file again, so it has to stay where it is.
 	int WavStream_load(WavStream *aWavStream, const char *aFilename);
@@ -1441,7 +1445,8 @@ extern "C"
 	int WavStream_loadMemEx(WavStream *aWavStream, const unsigned char *aData, unsigned int aDataLen, int aCopy /* = 1 */);
 	// Read a whole file (path in UTF-8) into memory, and stream from there.
 	int WavStream_loadToMem(WavStream *aWavStream, const char *aFilename);
-	// Get the length, in seconds.
+	// Get the length, in seconds. Without the PRESCAN flag, this can be an estimate for MP3 files, and for the ones that FFmpeg decodes. They are
+	// always played to their real end.
 	double WavStream_getLength(WavStream *aWavStream);
 	// Set default volume for instances
 	void WavStream_setVolume(WavStream *aWavStream, float aVolume);

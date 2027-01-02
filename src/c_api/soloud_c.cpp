@@ -3075,9 +3075,9 @@ extern "C"
 		return (void *)new (std::nothrow) WavStream;
 	}
 
-	void *WavStream_createEx(int preferFFmpeg)
+	void *WavStream_createEx(unsigned int aFlags)
 	{
-		return (void *)new (std::nothrow) WavStream(!!preferFFmpeg);
+		return (void *)new (std::nothrow) WavStream(aFlags);
 	}
 
 	int WavStream_load(void *aClassPtr, const char *aFilename)

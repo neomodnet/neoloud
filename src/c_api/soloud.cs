@@ -222,6 +222,15 @@ public enum SpeechWaveform
 	Warble = 6,
 }
 
+[Flags]
+public enum WavStreamFlags
+{
+	/// <summary>Try FFmpeg (if it is available) before the other decoders, rather than after them</summary>
+	PreferFfmpeg = 1,
+	/// <summary>Find out the exact length when loading. This can read the whole file, which takes longer</summary>
+	Prescan = 2,
+}
+
 [StructLayout(LayoutKind.Sequential)]
 public struct DeviceInfo
 {
@@ -4720,10 +4729,10 @@ public class WaveShaperFilter : Filter
 public class WavStream : AudioSource
 {
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
-	private static extern IntPtr WavStream_createEx(bool preferFFmpeg);
+	private static extern IntPtr WavStream_createEx(WavStreamFlags flags);
 
-	/// <summary>Decodes while playing, which suits music and other long sounds. preferFFmpeg tries FFmpeg (if it is available) before the other decoders, rather than after them.</summary>
-	public WavStream(bool preferFFmpeg = false) : base(WavStream_createEx(preferFFmpeg))
+	/// <summary>Decodes while playing, which suits music and other long sounds. flags can change which decoders are tried first, and make it find out the exact length.</summary>
+	public WavStream(WavStreamFlags flags = 0) : base(WavStream_createEx(flags))
 	{
 	}
 
@@ -4765,7 +4774,7 @@ public class WavStream : AudioSource
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern double WavStream_getLength(IntPtr handle);
 
-	/// <summary>Get the length, in seconds.</summary>
+	/// <summary>Get the length, in seconds. Without the PRESCAN flag, this can be an estimate for MP3 files, and for the ones that FFmpeg decodes. They are always played to their real end.</summary>
 	public double GetLength()
 	{
 		return WavStream_getLength(Handle);

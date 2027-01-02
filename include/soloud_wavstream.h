@@ -123,10 +123,18 @@ class WavStream : public AudioSource
 	std::unique_ptr<drmp3_seek_point[]> mMp3SeekPoints;
 	drmp3_uint32 mMp3SeekPointCount;
 
-	bool mPreferFFmpeg;
+	unsigned int mFlags;
 	std::unique_ptr<FFmpeg::LibraryRef> mFFmpegRef; // set once a load has needed FFmpeg, and kept so that the next one doesn't have to load it again
 
 public:
+	enum FLAGS
+	{
+		// Try FFmpeg (if it is available) before the other decoders, rather than after them
+		PREFER_FFMPEG = 1,
+		// Find out the exact length when loading. This can read the whole file, which takes longer
+		PRESCAN = 2
+	};
+
 	WAVSTREAM_FILETYPE mFiletype;
 	std::unique_ptr<char[]> mFilename;
 	std::unique_ptr<File> mMemFile;
@@ -134,8 +142,8 @@ public:
 	unsigned int mSampleCount;
 
 	// Decodes while playing, which suits music and other long sounds.
-	// preferFFmpeg tries FFmpeg (if it is available) before the other decoders, rather than after them.
-	WavStream(bool preferFFmpeg = false);
+	// aFlags can change which decoders are tried first, and make it find out the exact length.
+	WavStream(unsigned int aFlags = 0);
 	~WavStream() override;
 
 	WavStream(const WavStream &) = delete;
@@ -154,7 +162,8 @@ public:
 	result loadFile(File *aFile);
 	result loadFileToMem(File *aFile);
 	AudioSourceInstance *createInstance() override;
-	// Get the length, in seconds.
+	// Get the length, in seconds. Without the PRESCAN flag, this can be an estimate for MP3 files, and for the ones that FFmpeg decodes. They are
+	// always played to their real end.
 	time getLength();
 
 public:

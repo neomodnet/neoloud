@@ -502,9 +502,9 @@ bool WavStreamInstance::hasEnded()
 	return false;
 }
 
-WavStream::WavStream(bool preferFFmpeg)
+WavStream::WavStream(unsigned int aFlags)
     : mMp3SeekPointCount(0),
-      mPreferFFmpeg(preferFFmpeg),
+      mFlags(aFlags),
       mFiletype(WAVSTREAM_WAV),
       mStreamFile(nullptr),
       mSampleCount(0)
@@ -609,7 +609,7 @@ result WavStream::loadmpg123(File *fp)
 	}
 
 	mBaseSamplerate = (float)MPG123::getSampleRate(decoder);
-	off_t totalFrames = MPG123::findTotalFrameCount(decoder);
+	off_t totalFrames = mFlags & PRESCAN ? MPG123::findTotalFrameCount(decoder) : MPG123::getTotalFrameCount(decoder);
 
 	if (totalFrames <= 0)
 	{
@@ -711,7 +711,7 @@ result WavStream::loadffmpeg(File *fp)
 		mChannels = MAX_CHANNELS;
 	}
 	mBaseSamplerate = (float)FFmpeg::getSampleRate(decoder);
-	mSampleCount = (unsigned int)FFmpeg::findTotalFrameCount(decoder);
+	mSampleCount = (unsigned int)(mFlags & PRESCAN ? FFmpeg::findTotalFrameCount(decoder) : FFmpeg::getTotalFrameCount(decoder));
 	mFiletype = WAVSTREAM_FFMPEG;
 
 	FFmpeg::close(decoder);
@@ -861,7 +861,8 @@ result WavStream::parse(File *aFile)
 {
 	// the next decoder is only tried if the one before couldn't make sense of the file, not if there wasn't enough memory
 	result res = FILE_LOAD_FAILED;
-	if (mPreferFFmpeg && (res = loadffmpeg(aFile)) != FILE_LOAD_FAILED)
+	const bool preferFFmpeg = (mFlags & PREFER_FFMPEG) != 0;
+	if (preferFFmpeg && (res = loadffmpeg(aFile)) != FILE_LOAD_FAILED)
 		return res;
 
 	int tag = aFile->read32();
@@ -888,7 +889,7 @@ result WavStream::parse(File *aFile)
 		return res;
 	if (tryMp3 && (res = loaddrmp3(aFile)) != FILE_LOAD_FAILED)
 		return res;
-	if (!mPreferFFmpeg)
+	if (!preferFFmpeg)
 		res = loadffmpeg(aFile);
 	return res;
 }

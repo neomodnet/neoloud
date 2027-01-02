@@ -1014,7 +1014,7 @@ static const vector<CsEnum> gCsEnum = {
     {"",                     "SOLOUD_ERRORS",      "Result",           {"aErrorCode"}                                    },
     {"",                     "SAMPLE_FORMAT",      "SampleFormat",     {"aFormat"}                                       },
     {"Soloud",               "BACKENDS",           "Backend",          {"aBackend", "getBackendId", "backend"}           },
-    {"Soloud",               "FLAGS",              "InitFlags",        {"aFlags"}                                        },
+    {"Soloud",               "FLAGS",              "InitFlags",        {"Soloud::aFlags"}                                },
     {"Soloud",               "WAVEFORM",           "Waveform",         {"aWaveform"}                                     },
     {"Soloud",               "RESAMPLER",          "Resampler",        {"aResampler", "getResampler", "getMainResampler"}},
     {"AudioSource",          "FLAGS",              "",                 {}                                                }, // set through functions
@@ -1024,6 +1024,7 @@ static const vector<CsEnum> gCsEnum = {
     {"Noise",                "NOISETYPES",         "NoiseType",        {"Noise::aType"}                                  },
     {"Sfxr",                 "SFXR_PRESETS",       "SfxrPreset",       {"aPresetNo"}                                     },
     {"Speech",               "KLATT_WAVEFORM",     "SpeechWaveform",   {"aBaseWaveform"}                                 },
+    {"WavStream",            "FLAGS",              "WavStreamFlags",   {"WavStream::aFlags"}                             },
 };
 
 // How many floats the visualization functions (the only ones that return a float pointer) return
