@@ -131,24 +131,8 @@ result Soloud::engageVoiceTimeStretch_internal(AudioSourceInstance *voice, float
 void Soloud::settleVoiceTimeStretch_internal(AudioSourceInstance *voice)
 {
 	SOLOUD_ASSERT(mInsideAudioThreadMutex);
-	bool unity = voice->mStretcher->getTempo() == 1.0 && voice->mStretcher->getPitch() == 1.0f;
-	if (!unity && !voice->mStretcher->enginePending())
-		return;
-	// the source audio the stage holds in flight can't be handed back, so the source is seeked back to the play position; a source that
-	// can't seek backwards keeps its stage as it is, which is transparent at unity. a stage that hasn't primed yet holds nothing
-	if (voice->mStretcher->isPrimed())
-	{
-		time playPosition = voice->mStreamPosition;
-		voice->mStreamPosition = voice->getReadCursor(0) / voice->mBaseSamplerate;
-		if (voice->seek(playPosition, mScratch.mData, mScratchSize) != SO_NO_ERROR)
-		{
-			voice->mStreamPosition = playPosition;
-			return;
-		}
-		voice->clearResampleBuffer(true);
-		voice->mStretcher->invalidate();
-	}
-	if (unity)
+	// one that has started carries on, because it holds source audio that hasn't been played yet, and one with a fader will be needed
+	if (!voice->mStretcher->isPrimed() && voice->mTempoFader.mActive <= 0 && voice->mStretcher->getTempo() == 1.0 && voice->mStretcher->getPitch() == 1.0f)
 		voice->mStretcher.reset();
 }
 

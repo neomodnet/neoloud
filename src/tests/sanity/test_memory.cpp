@@ -501,6 +501,11 @@ void testMemory()
 	checkTempo("setTempo", [](Soloud &aSoloud, handle aVoice) { return aSoloud.setTempo(aVoice, 3.0f); });
 	checkTempo("setPitchShift", [](Soloud &aSoloud, handle aVoice) { return aSoloud.setPitchShift(aVoice, 1.5f); });
 	checkTempo("fadeTempo", [](Soloud &aSoloud, handle aVoice) { return aSoloud.fadeTempo(aVoice, 4.0f, 0.2); });
+	checkTempo("fadeTempo before a seek", [](Soloud &aSoloud, handle aVoice) {
+		const result res = aSoloud.fadeTempo(aVoice, 4.0f, 0.2);
+		CHECK(aSoloud.seek(aVoice, 0.01) == SO_NO_ERROR);
+		return res;
+	});
 	checkTempo("oscillateTempo", [](Soloud &aSoloud, handle aVoice) { return aSoloud.oscillateTempo(aVoice, 0.5f, 4.0f, 0.2); });
 	{
 		// more than could ever be allocated

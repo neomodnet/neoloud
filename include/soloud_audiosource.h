@@ -184,9 +184,8 @@ public:
 private:
 	friend class Soloud;
 	friend class TimeStretcher;
-	// Internal helper to empty the resample buffer: drops any queued source data and resets the read/fill positions. The history before the read
-	// position is silenced, unless aKeepHistory is set because what gets queued next continues from there.
-	void clearResampleBuffer(bool aKeepHistory = false);
+	// Internal helper to empty the resample buffer: drops any queued source data, silences the history before it and resets the read/fill positions.
+	void clearResampleBuffer();
 	// Source frame the next getAudio() call will produce, given aRead frames pulled by a read still in progress
 	[[nodiscard]] double getReadCursor(unsigned int aRead) const;
 };

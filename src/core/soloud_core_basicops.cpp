@@ -164,7 +164,10 @@ result Soloud::seek(handle aVoiceHandle, time aSeconds)
 	{
 		mVoice[ch]->clearResampleBuffer();
 		if (mVoice[ch]->mStretcher)
+		{
 			mVoice[ch]->mStretcher->invalidate();
+			settleVoiceTimeStretch_internal(mVoice[ch]);
+		}
 	}
 	FOR_ALL_VOICES_POST
 	return res;

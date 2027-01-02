@@ -397,17 +397,9 @@ float *AudioSourceInstance::getResampleBuffer(unsigned int ch)
 	return mResampleBuffer.get() + ch * RESAMPLE_BUFFER_SIZE;
 }
 
-void AudioSourceInstance::clearResampleBuffer(bool aKeepHistory)
+void AudioSourceInstance::clearResampleBuffer()
 {
-	for (unsigned int ch = 0; ch < mChannels; ch++)
-	{
-		float *buffer = getResampleBuffer(ch);
-		if (aKeepHistory)
-			memmove(buffer, buffer + mResampleBufferPos - RESAMPLE_HISTORY, RESAMPLE_HISTORY * sizeof(float));
-		else
-			memset(buffer, 0, RESAMPLE_HISTORY * sizeof(float));
-		memset(buffer + RESAMPLE_HISTORY, 0, (RESAMPLE_BUFFER_SIZE - RESAMPLE_HISTORY) * sizeof(float));
-	}
+	memset(mResampleBuffer.get(), 0, (size_t)RESAMPLE_BUFFER_SIZE * mChannels * sizeof(float));
 	mResampleBufferFill = RESAMPLE_HISTORY;
 	mResampleBufferPos = RESAMPLE_HISTORY;
 	mPreciseSrcPosition = 0.0;
@@ -421,7 +413,7 @@ double AudioSourceInstance::getReadCursor(unsigned int aRead) const
 	{
 		// what's queued is stretched output spanning tempo source frames each, and the stretcher holds more source frames in flight
 		if (mLoopWrapPending)
-			return mLoopWrapFrame + mStretcher->fedSinceWrap() + aRead;
+			return mLoopWrapFrame + mStretcher->readSinceWrap() + aRead;
 		return mStreamPosition * mBaseSamplerate + mStretcher->queuedSpan(mResampleBufferFill, mResampleBufferPos + mPreciseSrcPosition, mResampleBufferFill) +
 		       mStretcher->inFlightSourceFrames() + aRead;
 	}

@@ -45,7 +45,7 @@ namespace SoLoud
 {
 namespace
 {
-// a frame position or length on an engine's source or output timeline, counted since priming
+// a frame position or length on a source or output timeline, counted since priming for an engine's
 using idx = int64_t;
 
 unsigned int frames(double aSeconds, float aSamplerate)
@@ -102,6 +102,39 @@ void correlate(const float *aWindow, const float *aReference, float *aScore, uns
 			aScore[j] += r * w[j];
 	}
 }
+
+// for aCount candidates, the one at j starting at frame j of aWindow: the correlation of their first aOverlap frames with aReference, and the
+// energy of those frames, both summed over the channels
+void scoreCandidates(const float *aWindow,
+                     size_t aWindowStride,
+                     const float *aReference,
+                     size_t aReferenceStride,
+                     unsigned int aChannels,
+                     unsigned int aOverlap,
+                     unsigned int aCount,
+                     float *aScore,
+                     float *aEnergy)
+{
+	std::fill(aScore, aScore + aCount, 0.0f);
+	std::fill(aEnergy, aEnergy + aCount, 0.0f);
+	for (unsigned int ch = 0; ch < aChannels; ch++)
+	{
+		const float *window = aWindow + ch * aWindowStride;
+		correlate(window, aReference + ch * aReferenceStride, aScore, aOverlap, aCount);
+		double sum = 0.0;
+		for (unsigned int i = 0; i < aOverlap; i++)
+			sum += (double)window[i] * window[i];
+		aEnergy[0] += (float)sum;
+		for (unsigned int j = 1; j < aCount; j++)
+		{
+			sum += (double)window[j + aOverlap - 1] * window[j + aOverlap - 1] - (double)window[j - 1] * window[j - 1];
+			aEnergy[j] += (float)sum;
+		}
+	}
+}
+
+// keeps the energy under the square root above zero in silence
+constexpr double ENERGY_EPSILON = 1e-9;
 } // namespace
 
 // What the stage asks of an engine. Source and output frames are counted since priming, and the stage feeds source in proportion to the
@@ -128,7 +161,31 @@ public:
 	// Source frames wanted on top of the tempo's worth before the next output (after a tempo change raised what the engine reads ahead)
 	[[nodiscard]] virtual unsigned int inputDeficit() const { return 0; }
 	// The source is discontinuous at its aIndex-th frame since priming: a loop wrap, or the padding after its end
-	virtual void anchor(unsigned int /*aIndex*/) {}
+	virtual void anchor(idx /*aIndex*/) {}
+};
+
+// The source as it is, which is what a tempo of 1.0 with no pitch shift gets
+class TimeStretcher::PassThroughEngine final : public TimeStretcher::Engine
+{
+public:
+	explicit PassThroughEngine(unsigned int aChannels)
+	    : mChannels(aChannels)
+	{
+	}
+	[[nodiscard]] unsigned int primeLength(double /*aTempo*/) const override { return 0; }
+	void prime(float ** /*aChannels*/, unsigned int /*aFrames*/) override {}
+	void setTempo(double /*aTempo*/) override {}
+	void setPitch(float /*aPitch*/) override {}
+	void process(float **aInputs, [[maybe_unused]] unsigned int aIn, float **aOutputs, unsigned int aOut) override
+	{
+		SOLOUD_ASSERT(aIn == aOut);
+		for (unsigned int ch = 0; ch < mChannels; ch++)
+			memcpy(aOutputs[ch], aInputs[ch], aOut * sizeof(float));
+	}
+	[[nodiscard]] unsigned int outputLatency() const override { return 0; }
+
+private:
+	const unsigned int mChannels;
 };
 
 // The vendored Signalsmith Stretch. Transparent at unity; the pre-roll its outputSeek() priming synthesises only approximates the source for
@@ -177,7 +234,7 @@ public:
 	// the frames between what was pulled and the next sequence's start are complete and keep the tempo they were made at
 	[[nodiscard]] unsigned int outputLatency() const override { return (unsigned int)(mStart - mPulled); }
 	[[nodiscard]] unsigned int inputDeficit() const override;
-	void anchor(unsigned int aIndex) override { addOnset(aIndex); }
+	void anchor(idx aIndex) override { addOnset(aIndex); }
 
 private:
 	// a normal sequence advances the output by HOP and is crossfaded into the next over OVERLAP, its source start searched within SEEK of the
@@ -189,7 +246,6 @@ private:
 	// the window wins ties and the content doesn't drift
 	static constexpr double CENTRE_BIAS = 0.25;
 	static constexpr double SCORE_BIAS = 0.1;
-	static constexpr double ENERGY_EPSILON = 1e-9;
 	// an anchored sequence runs 1:1 from PRE before its onset (at least the crossfade, so that the crossfade is over before the onset) to POST
 	// after it, cut short only to hand over to the next onset's own sequence; the sequence before it takes a hop of up to MAX_HOP so as to start
 	// it PRE_TARGET before the onset; the time the 1:1 region puts the content off the nominal position is worked off over REPAY
@@ -693,22 +749,7 @@ idx TimeStretcher::WsolaEngine::search(idx aFrom, idx aCentre, idx aTo, idx aLen
 	// energy there (the reference's is the same for all)
 	float *score = mScore.mData;
 	float *energy = mEnergy.mData;
-	std::fill(score, score + count, 0.0f);
-	std::fill(energy, energy + count, 0.0f);
-	for (unsigned int ch = 0; ch < mChannels; ch++)
-	{
-		const float *window = lane(mSearch, ch, mSearchFrames);
-		correlate(window, lane(mReference, ch, overlap), score, overlap, count);
-		double sum = 0.0;
-		for (unsigned int i = 0; i < overlap; i++)
-			sum += (double)window[i] * window[i];
-		energy[0] += (float)sum;
-		for (unsigned int j = 1; j < count; j++)
-		{
-			sum += (double)window[j + overlap - 1] * window[j + overlap - 1] - (double)window[j - 1] * window[j - 1];
-			energy[j] += (float)sum;
-		}
-	}
+	scoreCandidates(mSearch.mData, mSearchFrames, mReference.mData, overlap, mChannels, overlap, count, score, energy);
 	double best = -std::numeric_limits<double>::infinity();
 	double bestAny = best;
 	unsigned int bestAt = (unsigned int)(aCentre - aFrom);
@@ -757,11 +798,17 @@ void TimeStretcher::WsolaEngine::write(idx aStart, idx aSource, idx aLength, boo
 }
 
 TimeStretcher::TimeStretcher(unsigned int aChannels, float aSamplerate)
-    : mPhaseVocoder(new (std::nothrow) PhaseVocoderEngine()),
+    : mPassThrough(new (std::nothrow) PassThroughEngine(aChannels)),
+      mPhaseVocoder(new (std::nothrow) PhaseVocoderEngine()),
       mWsola(new (std::nothrow) WsolaEngine(aChannels, aSamplerate)),
       mChannels(aChannels),
       mSamplerate(aSamplerate),
-      mInput(2 * READ_CHUNK * aChannels)
+      mInput(2 * READ_CHUNK * aChannels),
+      mJoinFrames(std::max(frames(JOIN_SECONDS, aSamplerate), 1u)),
+      mJoinSlack(frames(JOIN_SLACK_SECONDS, aSamplerate)),
+      mTail(mJoinFrames * aChannels),
+      mJoinScore(2 * (2 * mJoinSlack + 1)),
+      mJoined(mJoinFrames)
 {
 }
 
@@ -769,7 +816,8 @@ TimeStretcher::~TimeStretcher() = default;
 
 bool TimeStretcher::init()
 {
-	return mPhaseVocoder && mWsola && mInput.mData && mPhaseVocoder->init(mChannels, mSamplerate) && mWsola->init() && reserve(mTempo);
+	return mPassThrough && mPhaseVocoder && mWsola && mInput.mData && mTail.mData && mJoinScore.mData && mPhaseVocoder->init(mChannels, mSamplerate) &&
+	       mWsola->init() && reserve(mTempo);
 }
 
 bool TimeStretcher::reserve(double aTempo)
@@ -777,45 +825,40 @@ bool TimeStretcher::reserve(double aTempo)
 	// everything that depends on the tempo is at most this long, give or take a few seconds
 	if (aTempo * mSamplerate > MAX_BUFFER_FRAMES)
 		return false;
-	// for both engines, because the pitch decides which one is used
-	const unsigned int prime = std::max(mPhaseVocoder->primeLength(aTempo), mWsola->primeLength(aTempo)) * mChannels;
-	return mWsola->reserve(aTempo) && (mPrime.mFloats >= prime || mPrime.init(prime) == SO_NO_ERROR);
+	if (!mWsola->reserve(aTempo))
+		return false;
+	// what either engine holds in flight, the slack on both sides of a join, and the source of a mix chunk and of the tail a join renders ahead
+	const unsigned int held = std::max(mPhaseVocoder->primeLength(aTempo), mWsola->primeLength(aTempo)) + 2 * mJoinSlack +
+	                          (unsigned int)std::ceil(aTempo * (SAMPLE_GRANULARITY + mJoinFrames)) + READ_CHUNK;
+	// and as much again, so that the frames still needed only have to be moved back to the front once in a while
+	const unsigned int needed = 2 * held;
+	if (needed <= mSourceFrames)
+		return true;
+	AlignedFloatBuffer bigger(needed * mChannels);
+	if (!bigger.mData)
+		return false;
+	if (mPrimed)
+	{
+		for (unsigned int ch = 0; ch < mChannels; ch++)
+			memcpy(lane(bigger, ch, needed), lane(mSource, ch, mSourceFrames), (size_t)(mRead - mSourceStart) * sizeof(float));
+	}
+	mSource.swap(bigger);
+	mSourceFrames = needed;
+	return true;
 }
 
 TimeStretcher::Engine *TimeStretcher::wantedEngine() const
 {
-	if (mPitch == 1.0f && mTempo > 1.0)
+	if (mPitch != 1.0f || mTempo < 1.0)
+		return mPhaseVocoder.get();
+	if (mTempo > 1.0)
 		return mWsola.get();
-	return mPhaseVocoder.get();
+	return mPassThrough.get();
 }
 
 bool TimeStretcher::isTimeDomain() const
 {
 	return mPrimed && mEngine == mWsola.get();
-}
-
-bool TimeStretcher::enginePending() const
-{
-	return mPrimed && mEngine != wantedEngine();
-}
-
-void TimeStretcher::setTempo(double aTempo)
-{
-	if (aTempo == mTempo)
-		return;
-	mTempo = aTempo;
-	// what the engine has already made keeps the old spacing
-	if (mPrimed)
-		addSegment(mProduced + (double)mEngine->outputLatency(), aTempo);
-	mPhaseVocoder->setTempo(aTempo);
-	mWsola->setTempo(aTempo);
-}
-
-void TimeStretcher::setPitch(float aPitch)
-{
-	mPitch = aPitch;
-	mPhaseVocoder->setPitch(aPitch);
-	mWsola->setPitch(aPitch);
 }
 
 void TimeStretcher::addSegment(double aStart, double aTempo)
@@ -841,11 +884,11 @@ double TimeStretcher::outputSpan(double aFrom, double aTo) const
 	return span;
 }
 
-double TimeStretcher::outputIndexOf(double aFedIndex) const
+double TimeStretcher::outputIndexOf(double aIndex) const
 {
 	// the frames in flight come out from mProduced on, spanning the segments from there
-	double remaining = std::max(aFedIndex - mSpanProduced, 0.0);
-	double index = mProduced;
+	double remaining = std::max(aIndex - mSpanProduced, 0.0);
+	double index = (double)mProduced;
 	unsigned int i = 0;
 	while (i + 1 < mSegmentCount && mSegments[i + 1].mStart <= index)
 		i++;
@@ -863,17 +906,7 @@ double TimeStretcher::outputIndexOf(double aFedIndex) const
 double TimeStretcher::queuedSpan(unsigned int aFill, double aFrom, double aTo) const
 {
 	// the last queued frame is the last one produced
-	return outputSpan(mProduced - ((double)aFill - aFrom), mProduced - ((double)aFill - aTo));
-}
-
-unsigned int TimeStretcher::outputLatency() const
-{
-	return (mEngine ? mEngine : wantedEngine())->outputLatency();
-}
-
-unsigned int TimeStretcher::primeLength() const
-{
-	return wantedEngine()->primeLength(mTempo);
+	return outputSpan((double)mProduced - ((double)aFill - aFrom), (double)mProduced - ((double)aFill - aTo));
 }
 
 void TimeStretcher::invalidate()
@@ -883,122 +916,174 @@ void TimeStretcher::invalidate()
 	mDrained = false;
 }
 
-// Reads aFrames source frames into mInput at stride aFrames, zero-filling past the end of a source that has ended, and accounts for them as
-// fed. Returns how many of them were actual source audio.
-unsigned int TimeStretcher::readInput(AudioSourceInstance *aVoice, unsigned int aFrames)
+float *TimeStretcher::sourceAt(unsigned int aChannel, idx aIndex) const
 {
-	unsigned int got = 0;
-	if (!mEnded)
-	{
-		unsigned int wrapOffset = UINT_MAX;
-		double wrapFrame = 0.0;
-		got = Soloud::readSourceFrames_internal(aVoice, mInput.mData, aFrames, aFrames, mInput.mData + (size_t)READ_CHUNK * mChannels, READ_CHUNK * mChannels,
-		                                        wrapOffset, wrapFrame);
-		if (wrapOffset != UINT_MAX)
-		{
-			// the audio from the loop point on lands this many frames past the end of the queue (the frames produced in the current
-			// produce() count as not queued yet)
-			const unsigned int fedAtWrap = mFed + wrapOffset;
-			const double outputIndex = std::max(outputIndexOf(fedAtWrap) - mProduced, 0.0);
-			aVoice->mLoopWrapPending = true;
-			aVoice->mLoopWrapIndex = aVoice->mResampleBufferFill + (unsigned int)std::lround(outputIndex);
-			aVoice->mLoopWrapFrame = wrapFrame;
-			mFedAtWrap = fedAtWrap;
-			if (mPrimed)
-				mEngine->anchor(fedAtWrap);
-		}
-		if (got < aFrames)
-		{
-			mEnded = true;
-			if (mPrimed)
-				mEngine->anchor(mFed + got);
-		}
-	}
-	for (unsigned int ch = 0; ch < mChannels; ch++)
-		memset(mInput.mData + (size_t)ch * aFrames + got, 0, (aFrames - got) * sizeof(float));
-	mFed += aFrames;
-	mRealFed += got;
-	return got;
+	return lane(mSource, aChannel, mSourceFrames) + (aIndex - mSourceStart);
 }
 
-void TimeStretcher::prime(AudioSourceInstance *aVoice)
+// Queues the voice's pending loop wrap where the audio from the loop point on will land: this many frames past the end of the queue (the
+// frames produced in the current produce() count as not queued yet)
+void TimeStretcher::placeWrap(AudioSourceInstance *aVoice) const
 {
-	const unsigned int length = primeLength();
-	SOLOUD_ASSERT(mPrime.mFloats >= length * mChannels);
+	const double ahead = std::max(outputIndexOf((double)mReadAtWrap) - (double)mProduced, 0.0);
+	aVoice->mLoopWrapIndex = aVoice->mResampleBufferFill + (unsigned int)std::lround(ahead);
+}
 
-	// the raw source audio still queued for resampling (there is some when the stage engages on a playing voice) becomes the head of the
-	// priming buffer, so that playback continues from where it is without the source having to seek back. the fraction of a frame the
-	// resampler was into the first queued frame is dropped; when more is queued than the buffer takes, the first frames are skipped
-	const unsigned int queued = aVoice->mResampleBufferFill - aVoice->mResampleBufferPos;
-	const unsigned int skip = queued > length ? queued - length : 0;
-	const unsigned int reuse = queued - skip;
-	const unsigned int first = aVoice->mResampleBufferPos + skip;
-	double startFrame = aVoice->mStreamPosition * aVoice->mBaseSamplerate - aVoice->mPreciseSrcPosition + skip;
-	bool carryWrap = false;
-	unsigned int carriedFedAtWrap = 0;
-	if (aVoice->mLoopWrapPending)
+void TimeStretcher::readUpTo(AudioSourceInstance *aVoice, idx aEnd)
+{
+	while (mRead < aEnd)
 	{
-		if (aVoice->mLoopWrapIndex <= first)
-			startFrame = aVoice->mLoopWrapFrame + (first - aVoice->mLoopWrapIndex);
-		else
+		const unsigned int count = (unsigned int)std::min<idx>(aEnd - mRead, READ_CHUNK);
+		if (mRead - mSourceStart + count > mSourceFrames)
 		{
-			carryWrap = true;
-			carriedFedAtWrap = aVoice->mLoopWrapIndex - first;
+			// a join goes back to the slack before what has come out at most
+			const idx keepFrom = std::clamp((idx)mSpanProduced - mJoinSlack, mSourceStart, mFed);
+			for (unsigned int ch = 0; ch < mChannels; ch++)
+				memmove(lane(mSource, ch, mSourceFrames), sourceAt(ch, keepFrom), (size_t)(mRead - keepFrom) * sizeof(float));
+			mSourceStart = keepFrom;
+			SOLOUD_ASSERT(mRead - mSourceStart + count <= mSourceFrames);
 		}
-	}
-	for (unsigned int ch = 0; ch < mChannels; ch++)
-		memcpy(mPrime.mData + (size_t)ch * length, aVoice->getResampleBuffer(ch) + first, reuse * sizeof(float));
-	aVoice->mResampleBufferPos = first;
-	aVoice->clearResampleBuffer(true);
-	aVoice->mStreamPosition = startFrame / aVoice->mBaseSamplerate;
 
-	mCarry = 0.0;
-	mFed = reuse;
-	mRealFed = reuse;
-	mProduced = 0;
-	mSpanProduced = 0.0;
-	mSegments[0] = {.mStart = 0.0, .mTempo = mTempo};
+		unsigned int got = 0;
+		if (!mEnded)
+		{
+			unsigned int wrapOffset = UINT_MAX;
+			double wrapFrame = 0.0;
+			got = Soloud::readSourceFrames_internal(aVoice, mInput.mData, count, count, mInput.mData + (size_t)READ_CHUNK * mChannels, READ_CHUNK * mChannels,
+			                                        wrapOffset, wrapFrame);
+			if (wrapOffset != UINT_MAX)
+			{
+				mReadAtWrap = mRead + wrapOffset;
+				aVoice->mLoopWrapPending = true;
+				aVoice->mLoopWrapFrame = wrapFrame;
+				placeWrap(aVoice);
+				mEngine->anchor(mReadAtWrap - mEngineStart);
+			}
+			if (got < count)
+			{
+				mEnded = true;
+				mSourceEnd = mRead + got;
+				mEngine->anchor(mSourceEnd - mEngineStart);
+			}
+		}
+		for (unsigned int ch = 0; ch < mChannels; ch++)
+		{
+			float *dest = sourceAt(ch, mRead);
+			memcpy(dest, mInput.mData + (size_t)ch * count, got * sizeof(float));
+			memset(dest + got, 0, (count - got) * sizeof(float));
+		}
+		mRead += count;
+	}
+}
+
+void TimeStretcher::start(AudioSourceInstance *aVoice)
+{
+	// what is queued is the source as it is, so it counts as passed through
+	const unsigned int queued = aVoice->mResampleBufferFill - aVoice->mResampleBufferPos;
+	mProduced = queued;
+	mSpanProduced = queued;
+	mSourceStart = queued;
+	mRead = queued;
+	mFed = queued;
+	if (aVoice->mLoopWrapPending)
+		mReadAtWrap = (idx)aVoice->mLoopWrapIndex - aVoice->mResampleBufferPos;
+	mSegments[0] = {.mStart = 0.0, .mTempo = 1.0};
 	mSegmentCount = 1;
-	mPrimed = false;
+	mJoined = mJoinFrames;
 	mEnded = false;
 	mDrained = false;
-	if (carryWrap)
+	mEngine = mPassThrough.get();
+	mEngineTempo = 1.0;
+	mCarry = 0.0;
+	if (queued == 0)
 	{
-		mFedAtWrap = carriedFedAtWrap;
-		aVoice->mLoopWrapPending = true;
-		aVoice->mLoopWrapIndex = aVoice->mResampleBufferFill + (unsigned int)std::lround(outputIndexOf(carriedFedAtWrap));
+		// nothing to carry on from
+		mSegments[0].mTempo = mTempo;
+		prime(aVoice, 0);
 	}
-
-	while (mFed < length)
-	{
-		const unsigned int at = mFed;
-		const unsigned int chunk = std::min(length - at, READ_CHUNK);
-		readInput(aVoice, chunk);
-		for (unsigned int ch = 0; ch < mChannels; ch++)
-			memcpy(mPrime.mData + (size_t)ch * length + at, mInput.mData + (size_t)ch * chunk, chunk * sizeof(float));
-	}
-
-	float *channels[MAX_CHANNELS];
-	for (unsigned int ch = 0; ch < mChannels; ch++)
-		channels[ch] = mPrime.mData + (size_t)ch * length;
-	mEngine = wantedEngine();
-	mEngine->prime(channels, length);
-	// the discontinuities the priming buffer holds, announced now that the engine starts afresh
-	if (aVoice->mLoopWrapPending)
-		mEngine->anchor(mFedAtWrap);
-	if (mEnded)
-		mEngine->anchor(mRealFed);
 	mPrimed = true;
 }
 
-unsigned int TimeStretcher::produce(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aFrames, unsigned int aStride)
+void TimeStretcher::prime(AudioSourceInstance *aVoice, idx aStart)
 {
-	if (!mPrimed)
-		prime(aVoice);
-	if (mDrained || aFrames == 0)
-		return 0;
+	mEngine = wantedEngine();
+	mEngineTempo = mTempo;
+	mEnginePitch = mPitch;
+	mEngine->setTempo(mEngineTempo);
+	mEngine->setPitch(mEnginePitch);
+	mCarry = 0.0;
+	mEngineStart = aStart;
+	// what readUpTo() may not drop from here on
+	mFed = aStart;
 
-	const double owed = aFrames * mTempo + mCarry;
+	const unsigned int length = mEngine->primeLength(mEngineTempo);
+	readUpTo(aVoice, aStart + length);
+	float *channels[MAX_CHANNELS];
+	for (unsigned int ch = 0; ch < mChannels; ch++)
+		channels[ch] = sourceAt(ch, aStart);
+	mEngine->prime(channels, length);
+	mFed = aStart + length;
+	// the discontinuities in what has been read, announced now that the engine starts afresh
+	if (aVoice->mLoopWrapPending && mReadAtWrap >= aStart)
+		mEngine->anchor(mReadAtWrap - aStart);
+	if (mEnded && mSourceEnd >= aStart)
+		mEngine->anchor(mSourceEnd - aStart);
+}
+
+idx TimeStretcher::joinPoint(idx aNominal)
+{
+	// not so far that the position would stand still or go back over the crossfade
+	const idx slack = std::min<idx>(mJoinSlack, (idx)(0.5 * mTempo * mJoinFrames));
+	const idx from = std::max(aNominal - slack, mSourceStart);
+	const idx to = std::max(std::min(aNominal + slack, mRead - mJoinFrames), from);
+	const unsigned int count = (unsigned int)(to - from) + 1;
+	float *score = mJoinScore.mData;
+	float *energy = score + count;
+	scoreCandidates(sourceAt(0, from), mSourceFrames, mTail.mData, mJoinFrames, mChannels, mJoinFrames, count, score, energy);
+	unsigned int best = 0;
+	double bestScore = -std::numeric_limits<double>::infinity();
+	for (unsigned int j = 0; j < count; j++)
+	{
+		const double s = score[j] / std::sqrt(energy[j] + ENERGY_EPSILON);
+		// of equals (silence), the one closest to the nominal position
+		if (s > bestScore || (s == bestScore && std::abs(from + j - aNominal) < std::abs(from + best - aNominal)))
+		{
+			bestScore = s;
+			best = j;
+		}
+	}
+	double tailEnergy = 0.0;
+	for (unsigned int i = 0; i < mJoinFrames * mChannels; i++)
+		tailEnergy += (double)mTail.mData[i] * mTail.mData[i];
+	mJoinCorrelation = (float)std::clamp(bestScore / std::sqrt(tailEnergy + ENERGY_EPSILON), 0.0, 1.0);
+	return from + best;
+}
+
+void TimeStretcher::join(AudioSourceInstance *aVoice)
+{
+	// what the current engine would play next is what the wanted one fades in over
+	render(aVoice, mTail.mData, mJoinFrames, mJoinFrames);
+	idx start = std::llround(mSpanProduced);
+	if (mEngine == mPassThrough.get())
+		mJoinCorrelation = 1.0f; // the source itself: there is nothing to line up
+	else
+		start = joinPoint(start);
+
+	// from here on the output follows the wanted engine's tempo, and over the crossfade makes up for the distance the join was moved by
+	while (mSegmentCount > 1 && mSegments[mSegmentCount - 1].mStart >= (double)mProduced)
+		mSegmentCount--;
+	SOLOUD_ASSERT(mSegmentCount + 2 <= MAX_SEGMENTS);
+	mSegments[mSegmentCount++] = {.mStart = (double)mProduced, .mTempo = mTempo + ((double)start - mSpanProduced) / mJoinFrames};
+	mSegments[mSegmentCount++] = {.mStart = (double)(mProduced + mJoinFrames), .mTempo = mTempo};
+	mJoined = 0;
+	if (aVoice->mLoopWrapPending && (double)mReadAtWrap >= mSpanProduced)
+		placeWrap(aVoice);
+	prime(aVoice, start);
+}
+
+void TimeStretcher::render(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aFrames, unsigned int aStride)
+{
+	const double owed = aFrames * mEngineTempo + mCarry;
 	unsigned int need = (unsigned int)owed;
 	mCarry = owed - need;
 	need += mEngine->inputDeficit();
@@ -1015,8 +1100,7 @@ unsigned int TimeStretcher::produce(AudioSourceInstance *aVoice, float *aBuffer,
 	{
 		const unsigned int inChunk = (unsigned int)((uint64_t)need * r / reads) - fedNow;
 		const unsigned int outChunk = (unsigned int)((uint64_t)aFrames * r / reads) - producedNow;
-		if (inChunk > 0)
-			readInput(aVoice, inChunk);
+		readUpTo(aVoice, mFed + inChunk);
 		const unsigned int slices = std::max(1u, (outChunk + PROCESS_CHUNK - 1) / PROCESS_CHUNK);
 		unsigned int inDone = 0;
 		unsigned int outDone = 0;
@@ -1026,31 +1110,76 @@ unsigned int TimeStretcher::produce(AudioSourceInstance *aVoice, float *aBuffer,
 			const unsigned int out = (unsigned int)((uint64_t)outChunk * j / slices) - outDone;
 			for (unsigned int ch = 0; ch < mChannels; ch++)
 			{
-				inputs[ch] = mInput.mData + (size_t)ch * inChunk + inDone;
+				inputs[ch] = sourceAt(ch, mFed + inDone);
 				outputs[ch] = aBuffer + (size_t)ch * aStride + producedNow + outDone;
 			}
 			mEngine->process(inputs, in, outputs, out);
 			inDone += in;
 			outDone += out;
 		}
+		mFed += inChunk;
 		fedNow += inChunk;
 		producedNow += outChunk;
 	}
+}
+
+unsigned int TimeStretcher::produce(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aFrames, unsigned int aStride)
+{
+	if (!mPrimed)
+		start(aVoice);
+	if (mDrained || aFrames == 0)
+		return 0;
+
+	if (mJoined == mJoinFrames)
+	{
+		if (mEngine != wantedEngine())
+			join(aVoice);
+		else if (mTempo != mEngineTempo || mPitch != mEnginePitch)
+		{
+			// what the engine has already made keeps the old spacing
+			if (mTempo != mEngineTempo)
+				addSegment((double)(mProduced + mEngine->outputLatency()), mTempo);
+			mEngineTempo = mTempo;
+			mEnginePitch = mPitch;
+			mEngine->setTempo(mEngineTempo);
+			mEngine->setPitch(mEnginePitch);
+		}
+	}
+
+	render(aVoice, aBuffer, aFrames, aStride);
+	if (mJoined < mJoinFrames)
+	{
+		const unsigned int count = std::min(mJoinFrames - mJoined, aFrames);
+		for (unsigned int i = 0; i < count; i++)
+		{
+			const float in = (float)(0.5 - 0.5 * std::cos(M_PI * (mJoined + i + 0.5) / mJoinFrames));
+			const float out = 1.0f - in;
+			// keeps the level whether the two sides carry the same waveform or not
+			const float gain = 1.0f / std::sqrt(in * in + out * out + 2.0f * mJoinCorrelation * in * out);
+			for (unsigned int ch = 0; ch < mChannels; ch++)
+			{
+				float &sample = aBuffer[(size_t)ch * aStride + i];
+				sample = gain * (in * sample + out * mTail.mData[(size_t)ch * mJoinFrames + mJoined + i]);
+			}
+		}
+		mJoined += count;
+	}
 
 	// once the source has ended, what comes out past its last audio is the padding's
+	unsigned int producedNow = aFrames;
 	if (mEnded)
 	{
-		const unsigned int realEnd = (unsigned int)std::ceil(outputIndexOf(mRealFed));
+		const idx realEnd = (idx)std::ceil(outputIndexOf((double)mSourceEnd));
 		if (mProduced + producedNow >= realEnd)
 		{
-			producedNow = realEnd > mProduced ? realEnd - mProduced : 0;
+			producedNow = realEnd > mProduced ? (unsigned int)(realEnd - mProduced) : 0;
 			mDrained = true;
 		}
 	}
-	mSpanProduced += outputSpan(mProduced, mProduced + producedNow);
+	mSpanProduced += outputSpan((double)mProduced, (double)(mProduced + producedNow));
 	mProduced += producedNow;
 	// segments only the queue could still refer to are kept
-	while (mSegmentCount > 1 && mSegments[1].mStart + AudioSourceInstance::RESAMPLE_BUFFER_SIZE < mProduced)
+	while (mSegmentCount > 1 && mSegments[1].mStart + AudioSourceInstance::RESAMPLE_BUFFER_SIZE < (double)mProduced)
 	{
 		for (unsigned int i = 1; i < mSegmentCount; i++)
 			mSegments[i - 1] = mSegments[i];

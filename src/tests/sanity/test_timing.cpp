@@ -200,7 +200,7 @@ void testCatmullRom()
 		}
 	}
 
-	// a constant signal stays constant while the time-stretch stage engages and is dropped again (at a tempo that gets the time-domain engine, as
+	// a constant signal stays constant while the time-stretch stage engages and goes back to unity (at a tempo that gets the time-domain engine, as
 	// the phase vocoder doesn't keep it constant by itself)
 	std::vector<float> constant(backendSampleRate, 0.5f);
 	SoLoud::Wav wav;

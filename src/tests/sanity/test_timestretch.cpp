@@ -30,6 +30,8 @@ constexpr double ALIGN_TOLERANCE = 24.0;
 constexpr double SETTLING_TOLERANCE = 64.0;
 constexpr double TIME_DOMAIN_TOLERANCE = 1.5;
 constexpr size_t SETTLING_FRAMES = RATE / 4;
+// how far the position may move to put a change of engine in phase, in source frames
+constexpr double JOIN_SLACK = SoLoud::TimeStretcher::JOIN_SLACK_SECONDS * RATE;
 constexpr double TEMPOS[] = {0.5, 0.75, 1.25, 1.5, 2.0};
 
 // a tempo above 1.0 with no pitch shift is stretched in the time domain
@@ -311,8 +313,7 @@ void checkDuration(SoLoud::Soloud &aSoloud)
 	}
 }
 
-// A stage dropped before it primed leaves the voice untouched, and a stage kept at unity (on a source that can't seek back) is transparent
-// and keeps the position exact through the change
+// A stage dropped before it started leaves the voice untouched, and one that goes back to unity plays the source as it is
 void checkTransparency(SoLoud::Soloud &aSoloud)
 {
 	SoLoud::Wav wav;
@@ -351,8 +352,8 @@ void checkTransparency(SoLoud::Soloud &aSoloud)
 		CHECK(std::abs(raw.positions[b] - engaged.positions[b]) < 1.0);
 	}
 
-	// stretched, then back to unity on a source that can't seek back: the stage stays with the engine it primed with, and once the change
-	// has reached the output, what comes out is the source again, at its level and pitch
+	// stretched, then back to unity, on a source that can't seek back: once the change has reached the output, what comes out is the source
+	// again, sample for sample, from where the position says
 	GenericSource sine(true);
 	h = start(aSoloud, sine, 1.5, 1.0);
 	capture(aSoloud, h, 100);
@@ -360,22 +361,14 @@ void checkTransparency(SoLoud::Soloud &aSoloud)
 	aSoloud.setTempo(h, 1.0f);
 	CHECK(aSoloud.getTempo(h) == 1.0f);
 	capture(aSoloud, h, 50);
-	CHECK(timeDomain(aSoloud, h));
+	CHECK(!timeDomain(aSoloud, h));
 	Capture unity = capture(aSoloud, h, 100);
 	aSoloud.stopAll();
-	int crossings = 0;
-	double energy = 0.0;
-	for (size_t k = 1; k < unity.samples.size(); k++)
-	{
-		if ((unity.samples[k - 1] < 0.0f) != (unity.samples[k] < 0.0f))
-			crossings++;
-		energy += (double)unity.samples[k] * unity.samples[k];
-	}
-	double frequency = crossings / 2.0 / ((double)unity.samples.size() / RATE);
-	double rms = std::sqrt(energy / (double)unity.samples.size());
-	PRINTINFO("Kept at unity after a live change: %.1f Hz at %.3f RMS (source: 440 Hz at %.3f)\n", frequency, rms, 0.5 / std::sqrt(2.0));
-	CHECK(std::abs(frequency - 440.0) < 4.4);
-	CHECK(std::abs(rms - 0.5 / std::sqrt(2.0)) < 0.02);
+	float unityDiff = 0.0f;
+	for (size_t k = 0; k < unity.samples.size(); k++)
+		unityDiff = std::max(unityDiff, std::abs(unity.samples[k] - sineSample(unity.sourceFrame(k, 1.0))));
+	PRINTINFO("Back at unity after a live change: max difference to the source %.2e\n", unityDiff);
+	CHECK(unityDiff < 1e-3f);
 }
 
 // The pitch shift changes the frequency and not the length, the tempo changes the length and not the frequency
@@ -454,9 +447,11 @@ void checkEngageLive(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource)
 	aSoloud.setTempo(h, 1.5f);
 	CHECK(std::abs(aSoloud.getStreamPosition(h) - before) * RATE < 1.0);
 	Capture cap = capture(aSoloud, h, 200);
-	// the stage takes over at the start of the next mix, dropping less than a frame
+	// the stage takes over once the audio already queued has played
 	CHECK(std::abs(cap.positions[0] - before * RATE) < 1.0);
-	CHECK(std::abs(cap.positions[1] - (cap.positions[0] + BUF * 1.5)) < 1.0);
+	const double firstStep = cap.positions[1] - cap.positions[0];
+	CHECK(firstStep >= BUF - 1.0 && firstStep <= BUF * 1.5 + 1.0);
+	CHECK(std::abs(cap.positions[4] - cap.positions[3] - BUF * 1.5) < 1.0);
 	ImpulseStats stats;
 	checkImpulses(cap, 1.5, stats);
 	CHECK(timeDomain(aSoloud, h));
@@ -469,9 +464,8 @@ void checkEngageLive(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource)
 	CHECK(stats.spurious == 0);
 }
 
-// Back at unity tempo and pitch the stage is dropped, the source seeked back to the play position; a source that can't seek backwards keeps
-// its stage at unity instead
-void checkDisengage(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, bool aCanSeekBack, const char *aName)
+// Back at unity tempo and pitch the source plays as it is, without a jump in the reported position
+void checkDisengage(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, const char *aName)
 {
 	ImpulseStats stretched;
 	SoLoud::handle h = start(aSoloud, aSource, 1.5, 1.0);
@@ -482,9 +476,9 @@ void checkDisengage(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, bool 
 	CHECK(std::abs(aSoloud.getStreamPosition(h) - before) * RATE < 1.0);
 	Capture cap = capture(aSoloud, h, 200);
 	CHECK(std::abs(cap.positions[0] - before * RATE) < 1.0);
-	// dropped, the voice plays on raw at once; kept, it plays the old spacing out first
+	// the stretched audio already queued plays first
 	double firstStep = cap.positions[1] - cap.positions[0];
-	CHECK(aCanSeekBack ? std::abs(firstStep - BUF) < 1.0 : (firstStep >= BUF - 1.0 && firstStep <= BUF * 1.5 + 1.0));
+	CHECK(firstStep >= BUF - JOIN_SLACK - 1.0 && firstStep <= BUF * 1.5 + JOIN_SLACK + 1.0);
 	ImpulseStats raw;
 	checkImpulses(cap, 1.0, raw);
 	aSoloud.stopAll();
@@ -492,15 +486,8 @@ void checkDisengage(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, bool 
 	          raw.maxSettlingError, raw.spurious);
 	CHECK(raw.impulses >= 4);
 	CHECK(raw.spurious == 0);
-	if (aCanSeekBack)
-	{
-		// the plain path is exact
-		CHECK(raw.maxError < 1.0 && raw.maxSettlingError < 1.0);
-	}
-	else
-	{
-		CHECK(raw.maxError <= ALIGN_TOLERANCE);
-	}
+	// the source as it is is exact
+	CHECK(raw.maxError < 1.0 && raw.maxSettlingError < 1.0);
 }
 
 // Looping: the position follows the wrap when it plays, and the audio around a wrap is the loop's, nothing else
@@ -549,9 +536,8 @@ void checkInaudibleTick(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource)
 }
 
 // A tempo change on a playing voice keeps the reported position exact: the audio the engine had taken in keeps its old spacing, and the
-// position follows that. A change across 1.0 switches engines, through a seek back to the play position on a source that can seek back;
-// one that can't keeps the engine it started with
-void checkLiveChange(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, bool aCanSeekBack, const char *aName)
+// position follows that. A change across 1.0 switches engines, whether or not the source can seek back
+void checkLiveChange(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, const char *aName)
 {
 	SoLoud::handle h = start(aSoloud, aSource, 1.25, 1.0);
 	capture(aSoloud, h, 100);
@@ -561,13 +547,13 @@ void checkLiveChange(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, bool
 	{
 		aSoloud.setTempo(h, (float)tempo);
 		Capture cap = capture(aSoloud, h, 200);
-		CHECK(timeDomain(aSoloud, h) == (aCanSeekBack ? timeDomainTempo(tempo) : true));
+		CHECK(timeDomain(aSoloud, h) == timeDomainTempo(tempo));
 		// the buffers until the change has reached the output don't span the new tempo's worth and are left out
 		checkImpulses(cap, tempo, stats);
 		for (size_t b = 0; b + 1 < cap.positions.size(); b++)
 		{
 			double step = cap.positions[b + 1] - cap.positions[b];
-			CHECK(step > 0.0 && step <= BUF * 2.0 + 1.0);
+			CHECK(step > 0.0 && step <= BUF * 2.0 + JOIN_SLACK + 1.0);
 		}
 	}
 	aSoloud.stopAll();
@@ -579,7 +565,7 @@ void checkLiveChange(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, bool
 	CHECK(stats.spurious == 0);
 }
 
-// Tempo faders: the position stays exact through a fade, a fade to unity drops the stage, and an oscillation stays in its range
+// Tempo faders: the position stays exact through a fade, a fade to unity ends at the source as it is, and an oscillation stays in its range
 void checkFade(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource)
 {
 	SoLoud::handle h = start(aSoloud, aSource, 1.5, 1.0);
@@ -593,7 +579,7 @@ void checkFade(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource)
 	for (size_t b = 0; b + 1 < fading.positions.size(); b++)
 	{
 		double step = fading.positions[b + 1] - fading.positions[b];
-		CHECK(step >= BUF * 0.75 - 1.0 && step <= BUF * 1.5 + 1.0);
+		CHECK(step >= BUF * 0.75 - JOIN_SLACK - 1.0 && step <= BUF * 1.5 + JOIN_SLACK + 1.0);
 	}
 	aSoloud.fadeTempo(h, 1.0f, 0.5);
 	Capture back = capture(aSoloud, h, 150);
@@ -663,8 +649,7 @@ void checkAutoStop(SoLoud::Soloud &aSoloud)
 	aSoloud.stopAll();
 }
 
-// Which engine a tempo and pitch shift select, and that a change of engine on a playing voice goes through on a source that can seek back
-// and not on one that can't
+// Which engine a tempo and pitch shift select, at the start and on a playing voice, whether or not the source can seek back
 void checkEngineRule(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSeekable, SoLoud::AudioSource &aGeneric)
 {
 	struct Case
@@ -692,21 +677,93 @@ void checkEngineRule(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSeekable, So
 		aSoloud.stopAll();
 	}
 	// a pitch shift on a time-domain voice hands it to the phase vocoder, and back once it is gone
-	SoLoud::handle h = start(aSoloud, aSeekable, 1.5, 1.0);
-	capture(aSoloud, h, 10);
-	aSoloud.setPitchShift(h, 1.5f);
-	capture(aSoloud, h, 10);
-	CHECK(!timeDomain(aSoloud, h));
-	aSoloud.setPitchShift(h, 1.0f);
-	capture(aSoloud, h, 10);
-	CHECK(timeDomain(aSoloud, h));
-	aSoloud.stopAll();
-	h = start(aSoloud, aGeneric, 1.5, 1.0);
-	capture(aSoloud, h, 10);
-	aSoloud.setPitchShift(h, 1.5f);
-	capture(aSoloud, h, 10);
-	CHECK(timeDomain(aSoloud, h));
-	aSoloud.stopAll();
+	for (SoLoud::AudioSource *source : {&aSeekable, &aGeneric})
+	{
+		SoLoud::handle h = start(aSoloud, *source, 1.5, 1.0);
+		capture(aSoloud, h, 10);
+		aSoloud.setPitchShift(h, 1.5f);
+		capture(aSoloud, h, 10);
+		CHECK(!timeDomain(aSoloud, h));
+		aSoloud.setPitchShift(h, 1.0f);
+		capture(aSoloud, h, 10);
+		CHECK(timeDomain(aSoloud, h));
+		aSoloud.stopAll();
+	}
+}
+
+// Changing engines on a playing voice doesn't interrupt the waveform: a sine stays one, at its level, through every kind of change, wherever
+// in its period and in the mix the change falls
+void checkSeamless(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSine, const char *aName)
+{
+	const double tempos[] = {1.0, 1.25, 1.0, 0.8, 1.5, 0.75, 1.0};
+	// a sine's samples satisfy x[n-1] + x[n+1] = 2 cos(w) x[n]. a break in the waveform leaves a difference in the order of its height
+	const float k = (float)(2.0 * std::cos(2.0 * M_PI * 440.0 / RATE));
+	const float tolerance = 0.005f;
+	float maxBreak = 0.0f;
+	float minLevel = 1.0f;
+	float maxLevel = 0.0f;
+	for (unsigned int mix : {64u, 480u, BUF})
+	{
+		SoLoud::handle h = start(aSoloud, aSine, 1.0, 1.0);
+		std::vector<float> samples;
+		std::vector<float> out((size_t)mix * 2);
+		for (double tempo : tempos)
+		{
+			aSoloud.setTempo(h, (float)tempo);
+			for (unsigned int done = 0; done < RATE / 5; done += mix)
+			{
+				aSoloud.mix(out.data(), mix);
+				for (unsigned int i = 0; i < mix; i++)
+					samples.push_back(out[2 * i]);
+			}
+		}
+		aSoloud.stopAll();
+		for (size_t n = 2; n < samples.size(); n++)
+			maxBreak = std::max(maxBreak, std::abs(samples[n] + samples[n - 2] - k * samples[n - 1]));
+		// over about two periods each
+		const size_t window = 2 * RATE / 440;
+		for (size_t n = window; n + window <= samples.size(); n += window)
+		{
+			float peak = 0.0f;
+			for (size_t i = n; i < n + window; i++)
+				peak = std::max(peak, std::abs(samples[i]));
+			minLevel = std::min(minLevel, peak);
+			maxLevel = std::max(maxLevel, peak);
+		}
+	}
+	PRINTINFO("Seamless: a 0.5 sine from %s breaks by %.1e at most, level between %.3f and %.3f\n", aName, maxBreak, minLevel, maxLevel);
+	CHECK(maxBreak < tolerance);
+	CHECK(minLevel > 0.4f && maxLevel < 0.6f);
+}
+
+// A change of engine while a loop wrap is anywhere between being read and being played keeps the position with the audio
+void checkLoopChange(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, double aFrom, double aTo)
+{
+	aSource.setLooping(true);
+	aSource.setLoopPoint(0.25);
+	ImpulseStats stats;
+	for (unsigned int lead = 0; lead < 30; lead += 4)
+	{
+		SoLoud::handle h = start(aSoloud, aSource, aFrom, 1.0);
+		aSoloud.seek(h, 2.5);
+		const unsigned int buffers = (unsigned int)(0.5 * RATE / aFrom / BUF);
+		capture(aSoloud, h, buffers - lead);
+		aSoloud.setTempo(h, (float)aTo);
+		Capture cap = capture(aSoloud, h, 150);
+		ImpulseStats run;
+		checkImpulses(cap, aTo, run);
+		CHECK(run.wraps >= 1);
+		stats.impulses += run.impulses;
+		stats.spurious += run.spurious;
+		stats.maxError = std::max(stats.maxError, run.maxError);
+		aSoloud.stopAll();
+	}
+	aSource.setLooping(false);
+	PRINTINFO("Tempo %.2f to %.2f around a loop wrap: %d impulses, worst %.1f source frames off, %d spurious\n", aFrom, aTo, stats.impulses, stats.maxError,
+	          stats.spurious);
+	CHECK(stats.impulses >= 12);
+	CHECK(stats.maxError <= (aTo == 1.0 ? 1.0 : alignTolerance(aTo)));
+	CHECK(stats.spurious == 0);
 }
 
 // The time-domain engine schedules its sequences on its own timeline, so its output doesn't depend on the size of the mixes that pull it
@@ -794,12 +851,20 @@ void testTimeStretch()
 	GenericSource generic(false);
 	checkEngineRule(soloud, wav, generic);
 	checkPullSize(soloud, wav);
-	checkDisengage(soloud, wav, true, "Wav");
-	checkDisengage(soloud, stream, true, "WavStream");
-	checkDisengage(soloud, generic, false, "a source without rewind");
-	checkLiveChange(soloud, wav, true, "Wav");
-	checkLiveChange(soloud, generic, false, "a source without rewind");
+	checkDisengage(soloud, wav, "Wav");
+	checkDisengage(soloud, stream, "WavStream");
+	checkDisengage(soloud, generic, "a source without rewind");
+	checkLiveChange(soloud, wav, "Wav");
+	checkLiveChange(soloud, generic, "a source without rewind");
 	checkFade(soloud, wav);
+	std::vector<float> sine(IMPULSE_FRAMES);
+	for (unsigned int i = 0; i < IMPULSE_FRAMES; i++)
+		sine[i] = sineSample(i);
+	SoLoud::Wav sineWav;
+	sineWav.loadRawWave(sine.data(), IMPULSE_FRAMES, (float)RATE, 1, true, false);
+	GenericSource genericSine(true);
+	checkSeamless(soloud, sineWav, "Wav");
+	checkSeamless(soloud, genericSine, "a source without rewind");
 	// a 3 second source for the loop test, so that the loop comes round twice within a few seconds
 	SoLoud::Wav loopWav;
 	loopWav.loadRawWave(impulses.data(), RATE * 3, (float)RATE, 1, true, false);
@@ -812,6 +877,10 @@ void testTimeStretch()
 		checkLoop(soloud, loopWav, tempo, "Wav");
 		checkLoop(soloud, loopStream, tempo, "WavStream");
 	}
+	checkLoopChange(soloud, loopWav, 1.5, 1.0);
+	checkLoopChange(soloud, loopWav, 1.0, 1.5);
+	checkLoopChange(soloud, loopStream, 1.5, 0.75);
+	checkLoopChange(soloud, loopWav, 0.75, 1.0);
 	checkInaudibleTick(soloud, wav);
 	checkAutoStop(soloud);
 	checkMultichannel(soloud, impulses);

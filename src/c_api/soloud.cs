@@ -921,7 +921,7 @@ public class Soloud : SoloudObject
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern Result Soloud_setTempo(IntPtr handle, uint voiceHandle, float tempo);
 
-	/// <summary>Set the tempo: play at tempo times the speed with the pitch kept (2.0 plays twice as fast; 1.0 is the default), on top of the relative play speed, which changes speed and pitch together. The first tempo or pitch shift other than 1.0 engages the voice's time-stretch stage, which reads a short stretch of source audio ahead to prime itself in the audio thread's next mix, and again after every Seek() of that voice. A tempo above 1.0 with no pitch shift is stretched in the time domain, which keeps the source's waveform and timbre and places its distinct onsets on the reported position, give or take the small slack that keeps the join before each in phase; anything else goes through a phase vocoder. Changing between the two on a playing voice primes the stage again, like a Seek() to the current position, on a source that can seek backwards (a codec source, or one with rewind()); one that can't keeps the engine it primed with until its next Seek().</summary>
+	/// <summary>Set the tempo, which changes the speed but not the pitch: 1.0 is the default, 2.0 is twice as fast, 0.5 is half as fast. Has to be above 0. It can be changed smoothly during playback, and is multiplied with the relative play speed, which changes speed and pitch together. Any tempo other than 1.0 takes more CPU time.</summary>
 	public Result SetTempo(uint voiceHandle, float tempo)
 	{
 		return Soloud_setTempo(Handle, voiceHandle, tempo);
@@ -930,7 +930,7 @@ public class Soloud : SoloudObject
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern Result Soloud_setPitchShift(IntPtr handle, uint voiceHandle, float factor);
 
-	/// <summary>Set the pitch shift: play with the pitch multiplied by factor and the speed kept (2.0 = one octave up, 0.5 = one octave down; 1.0 is the default), on top of the relative play speed. See SetTempo.</summary>
+	/// <summary>Set the pitch shift, which changes the pitch but not the speed: 1.0 is the default, 2.0 is an octave up, 0.5 is an octave down. Has to be above 0. Otherwise works like the tempo.</summary>
 	public Result SetPitchShift(uint voiceHandle, float factor)
 	{
 		return Soloud_setPitchShift(Handle, voiceHandle, factor);

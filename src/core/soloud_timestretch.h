@@ -29,6 +29,7 @@ freely, subject to the following restrictions:
 #include "soloud_containers.h"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 
 namespace SoLoud
@@ -41,14 +42,21 @@ class AudioSourceInstance;
 //
 // Two engines do the stretching: a tempo above 1.0 with no pitch shift uses a time-domain one (WSOLA, which copies stretches of the waveform
 // intact and anchors the source's distinct onsets to their nominal output time), everything else a phase vocoder (smooth when slowing down,
-// and the one that shifts pitch). The engine is picked when the stage primes.
+// and the one that shifts pitch). At a tempo of 1.0 with no pitch shift the source passes through untouched.
 //
-// Before it produces anything the stage is primed with primeLength() source frames, which aligns its first output frame with the first
-// primed frame, so the voice's position needs no latency term. Priming happens in the audio thread's first produce() after the stage is engaged
-// or invalidated by a seek, so that it runs with the tempo in force then. The source frames the engine holds in flight are tracked as
-// mFed - mTempo * mProduced. The position the stage reports is the nominal one, mTempo source frames per output frame: the phase vocoder's
-// output sits within a few frames of it, the time-domain engine's anchored onsets sit on it to within the slack it may move them by to keep
-// the join before them in phase (WsolaEngine::ANCHOR_SLACK_SECONDS) and the material between them within its search window of it.
+// Before it produces anything an engine is primed with primeLength() source frames, which aligns its first output frame with the first
+// primed frame, so the voice's position needs no latency term. That happens in the audio thread's first produce() after the stage is engaged
+// or invalidated by a seek, so that it runs with the tempo in force then, and again whenever the tempo and pitch call for another engine.
+//
+// Changing engines is seamless: the stage keeps the source frames that are still in flight, so the next engine is primed from where the
+// previous one's output has got to, without seeking the source, and crossfaded with it over JOIN_SECONDS. The join may move by up to
+// JOIN_SLACK_SECONDS to where the source best continues the previous engine's output, and the position follows it there over the crossfade.
+// The raw source audio queued when the stage engages on a playing voice counts as the output of an engine that passes the source through.
+//
+// The source frames in flight are those read minus those the output produced so far spans. The position the stage reports is the nominal one,
+// mTempo source frames per output frame: the phase vocoder's output sits within a few frames of it, the time-domain engine's anchored onsets
+// sit on it to within the slack it may move them by to keep the join before them in phase (WsolaEngine::ANCHOR_SLACK_SECONDS) and the material
+// between them within its search window of it.
 class TimeStretcher
 {
 public:
@@ -72,41 +80,42 @@ public:
 	// Allocate what the stage needs for any tempo between the ones this was called for, so that setTempo(), which needs it to have been called,
 	// doesn't allocate. init() does this for a tempo of 1.0. Returns false and changes nothing if there isn't enough memory.
 	[[nodiscard]] bool reserve(double aTempo);
-	// A tempo set while the stage is primed reaches its output outputLatency() frames later; the frames until then keep the old spacing
-	void setTempo(double aTempo);
-	void setPitch(float aPitch);
+	// Both take effect in the next produce() that isn't in the middle of a crossfade between engines. A new tempo then reaches the output
+	// the engine's outputLatency() later; the frames until then keep the old spacing
+	void setTempo(double aTempo) { mTempo = aTempo; }
+	void setPitch(float aPitch) { mPitch = aPitch; }
 	[[nodiscard]] double getTempo() const { return mTempo; }
 	[[nodiscard]] float getPitch() const { return mPitch; }
 
-	// Whether the frames queued for resampling are stretched output (true) or raw source audio from before the stage engaged (false)
+	// Whether the stage has produced anything since it was engaged or invalidated, and accounts for the frames queued for resampling
 	[[nodiscard]] bool isPrimed() const { return mPrimed; }
-	// Whether the stage is primed with the time-domain engine rather than the phase vocoder
+	// Whether the stage is primed with the time-domain engine
 	[[nodiscard]] bool isTimeDomain() const;
-	// Whether the tempo and pitch now set call for the other engine than the one the stage is primed with, so that it has to prime again
-	[[nodiscard]] bool enginePending() const;
 	// Source frames spanned by the stretched frames between queue indices aFrom and aTo of a queue filled to aFill
 	[[nodiscard]] double queuedSpan(unsigned int aFill, double aFrom, double aTo) const;
-	// Source frames fed to the engine that haven't come out of it yet
-	[[nodiscard]] double inFlightSourceFrames() const { return (double)mFed - mSpanProduced; }
-	// Source frames fed since the voice's pending loop wrap was read
-	[[nodiscard]] unsigned int fedSinceWrap() const { return mFed - mFedAtWrap; }
+	// Source frames read that haven't come out yet
+	[[nodiscard]] double inFlightSourceFrames() const { return (double)mRead - mSpanProduced; }
+	// Source frames read since the voice's pending loop wrap
+	[[nodiscard]] unsigned int readSinceWrap() const { return (unsigned int)(mRead - mReadAtWrap); }
 	// Whether the source has ended and its last audio has been produced
 	[[nodiscard]] bool drained() const { return mDrained; }
-	// Stretched frames between a ratio change and the first output frame that reflects it
-	[[nodiscard]] unsigned int outputLatency() const;
 
 	// The phase vocoder's analysis block length and the interval between blocks. The block sets how finely the spectrum is resolved and how
 	// much time each block averages (longer blocks warble on moving pitch), the interval how often a block is taken (the input is walked at
 	// interval * tempo, so higher tempos see fewer blocks per source frame); the cost scales with block / interval
 	static constexpr double BLOCK_SECONDS = 0.12;
 	static constexpr double INTERVAL_SECONDS = 0.03;
+	// The crossfade between two engines, and how far from its nominal position the next one may start to join the previous one in phase
+	static constexpr double JOIN_SECONDS = 0.01;
+	static constexpr double JOIN_SLACK_SECONDS = 0.0025;
 
 private:
 	class Engine;
+	class PassThroughEngine;
 	class PhaseVocoderEngine;
 	class WsolaEngine;
 
-	// The tempo in force from an output frame index (counted since priming) on
+	// The source frames an output frame spans, from an output frame index on
 	struct Segment
 	{
 		double mStart;
@@ -123,35 +132,61 @@ private:
 
 	// The engine the tempo and pitch now set call for
 	[[nodiscard]] Engine *wantedEngine() const;
-	// Source frames the wanted engine is primed with at the current tempo
-	[[nodiscard]] unsigned int primeLength() const;
-	void prime(AudioSourceInstance *aVoice);
-	unsigned int readInput(AudioSourceInstance *aVoice, unsigned int aFrames);
+	// Take up the voice where it is: at the raw source audio queued for resampling, or at the source's next frame when there is none
+	void start(AudioSourceInstance *aVoice);
+	// Prime the wanted engine from source frame aStart on, and make it the current one
+	void prime(AudioSourceInstance *aVoice, int64_t aStart);
+	// Change over to the wanted engine
+	void join(AudioSourceInstance *aVoice);
+	// The source frame within the slack around aNominal from which the source best continues the previous engine's output in mTail
+	[[nodiscard]] int64_t joinPoint(int64_t aNominal);
+	// Have the current engine fill aBuffer with its next aFrames output frames
+	void render(AudioSourceInstance *aVoice, float *aBuffer, unsigned int aFrames, unsigned int aStride);
+	// Read the source up to frame aEnd, zero-filling past the end of a source that has ended
+	void readUpTo(AudioSourceInstance *aVoice, int64_t aEnd);
+	[[nodiscard]] float *sourceAt(unsigned int aChannel, int64_t aIndex) const;
+	void placeWrap(AudioSourceInstance *aVoice) const;
 	void addSegment(double aStart, double aTempo);
 	// Source frames spanned by the output frames aFrom to aTo
 	[[nodiscard]] double outputSpan(double aFrom, double aTo) const;
-	// Output frame index at which the source frame fed aFedIndex-th since priming comes out (for frames still in flight)
-	[[nodiscard]] double outputIndexOf(double aFedIndex) const;
+	// Output frame index at which the source frame aIndex comes out (for frames still in flight)
+	[[nodiscard]] double outputIndexOf(double aIndex) const;
 
+	std::unique_ptr<PassThroughEngine> mPassThrough;
 	std::unique_ptr<PhaseVocoderEngine> mPhaseVocoder;
 	std::unique_ptr<WsolaEngine> mWsola;
-	Engine *mEngine = nullptr; // the one the stage is primed with, null until the first priming
+	Engine *mEngine = nullptr; // the current one, null until the stage starts
 	const unsigned int mChannels;
 	const float mSamplerate;
+	// what was asked for, and what the current engine runs at
 	double mTempo = 1.0;
 	float mPitch = 1.0f;
-	AlignedFloatBuffer mInput;                     // the source frames of one process() call, followed by the loop path's scratch, see readInput()
-	AlignedFloatBuffer mPrime;                     // the primeLength() source frames the engine is primed with
+	double mEngineTempo = 1.0;
+	float mEnginePitch = 1.0f;
+	// source and output frames are counted from where the stage started, and keep counting across changes of engine
+	AlignedFloatBuffer mInput;  // the source frames of one read, followed by the loop path's scratch
+	AlignedFloatBuffer mSource; // the source frames from mSourceStart to mRead: those in flight, and the slack of a join before them
+	unsigned int mSourceFrames = 0;
+	int64_t mSourceStart = 0;
+	int64_t mRead = 0;
+	int64_t mFed = 0;                              // the next source frame the engine is fed
+	int64_t mEngineStart = 0;                      // the source frame it was primed from
+	int64_t mSourceEnd = 0;                        // where the source ended, if it has; what follows is padding
+	int64_t mReadAtWrap = 0;                       // the first source frame after the voice's pending loop wrap
 	double mCarry = 0.0;                           // fraction of a source frame owed to the engine, so that the frames fed add up to produced * tempo
-	unsigned int mFed = 0;                         // source frames fed since priming, the priming frames and the zero padding after the source ended included
-	unsigned int mRealFed = 0;                     // those that were actual source audio
-	unsigned int mProduced = 0;                    // stretched frames produced since priming
-	double mSpanProduced = 0.0;                    // source frames those span
-	unsigned int mFedAtWrap = 0;                   // mFed at the voice's pending loop wrap
+	int64_t mProduced = 0;                         // output frames produced
+	double mSpanProduced = 0.0;                    // the source frame they reach up to
 	std::array<Segment, MAX_SEGMENTS> mSegments{}; // in order of mStart; the first one also covers everything before it
 	unsigned int mSegmentCount = 0;
+	// the crossfade between engines: the previous one's continuation, and how much of it has been played
+	const unsigned int mJoinFrames;
+	const unsigned int mJoinSlack;
+	AlignedFloatBuffer mTail;
+	AlignedFloatBuffer mJoinScore; // per candidate, the correlations, then the energies
+	float mJoinCorrelation = 0.0f; // between the two sides
+	unsigned int mJoined;
 	bool mPrimed = false;
-	bool mEnded = false;   // the source ran out; what's fed from now on is padding
+	bool mEnded = false;   // the source ran out
 	bool mDrained = false; // and its last audio has come out
 };
 } // namespace SoLoud
