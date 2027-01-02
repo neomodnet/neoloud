@@ -739,20 +739,22 @@ void checkSeamless(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSine, const ch
 	CHECK(minLevel > 0.4f && maxLevel < 0.6f);
 }
 
-// A change of engine while a loop wrap is anywhere between being read and being played keeps the position with the audio
+// A change of tempo, with or without one of engine, while a loop wrap is anywhere between being read and being played keeps the position with the
+// audio
 void checkLoopChange(SoLoud::Soloud &aSoloud, SoLoud::AudioSource &aSource, double aFrom, double aTo)
 {
 	aSource.setLooping(true);
 	aSource.setLoopPoint(0.25);
+	constexpr double SOURCE_SECONDS = 3.0;
+	constexpr unsigned int MAX_LEAD = 30;
 	ImpulseStats stats;
-	for (unsigned int lead = 0; lead < 30; lead += 4)
+	for (unsigned int lead = 2; lead <= MAX_LEAD; lead += 4)
 	{
 		SoLoud::handle h = start(aSoloud, aSource, aFrom, 1.0);
-		aSoloud.seek(h, 2.5);
-		const unsigned int buffers = (unsigned int)(0.5 * RATE / aFrom / BUF);
-		capture(aSoloud, h, buffers - lead);
+		aSoloud.seek(h, SOURCE_SECONDS - MAX_LEAD * BUF * aFrom / RATE);
+		capture(aSoloud, h, MAX_LEAD - lead);
 		aSoloud.setTempo(h, (float)aTo);
-		Capture cap = capture(aSoloud, h, 150);
+		Capture cap = capture(aSoloud, h, (unsigned int)(150 / std::min(aTo, 1.0)));
 		ImpulseStats run;
 		checkImpulses(cap, aTo, run);
 		CHECK(run.wraps >= 1);
@@ -914,6 +916,10 @@ void testTimeStretch()
 	checkLoopChange(soloud, loopWav, 1.0, 1.5);
 	checkLoopChange(soloud, loopStream, 1.5, 0.75);
 	checkLoopChange(soloud, loopWav, 0.75, 1.0);
+	checkLoopChange(soloud, loopWav, 1.1, 2.0);
+	checkLoopChange(soloud, loopStream, 2.0, 1.1);
+	checkLoopChange(soloud, loopWav, 0.5, 0.9);
+	checkLoopChange(soloud, loopStream, 0.9, 0.5);
 	checkInaudibleTick(soloud, wav);
 	checkAutoStop(soloud);
 	checkMultichannel(soloud, impulses);

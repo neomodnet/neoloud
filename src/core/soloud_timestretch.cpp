@@ -975,10 +975,12 @@ float *TimeStretcher::sourceAt(unsigned int aChannel, idx aIndex) const
 }
 
 // Queues the voice's pending loop wrap where the audio from the loop point on will land: this many frames past the end of the queue (the
-// frames produced in the current produce() count as not queued yet)
+// frames produced in the current produce() count as not queued yet). One that has come out already stays where it is
 void TimeStretcher::placeWrap(AudioSourceInstance *aVoice) const
 {
-	const double ahead = std::max(outputIndexOf((double)mReadAtWrap) - (double)mProduced, 0.0);
+	if ((double)mReadAtWrap < mSpanProduced)
+		return;
+	const double ahead = outputIndexOf((double)mReadAtWrap) - (double)mProduced;
 	aVoice->mLoopWrapIndex = aVoice->mResampleBufferFill + (unsigned int)std::lround(ahead);
 }
 
@@ -1129,7 +1131,7 @@ void TimeStretcher::join(AudioSourceInstance *aVoice)
 	mSegments[mSegmentCount++] = {.mStart = (double)mProduced, .mTempo = mTempo + ((double)start - mSpanProduced) / mJoinFrames};
 	mSegments[mSegmentCount++] = {.mStart = (double)(mProduced + mJoinFrames), .mTempo = mTempo};
 	mJoined = 0;
-	if (aVoice->mLoopWrapPending && (double)mReadAtWrap >= mSpanProduced)
+	if (aVoice->mLoopWrapPending)
 		placeWrap(aVoice);
 	prime(aVoice, start);
 }
@@ -1191,7 +1193,11 @@ unsigned int TimeStretcher::produce(AudioSourceInstance *aVoice, float *aBuffer,
 		{
 			// what the engine has already made keeps the old spacing
 			if (mTempo != mEngineTempo)
+			{
 				addSegment((double)(mProduced + mEngine->outputLatency()), mTempo);
+				if (aVoice->mLoopWrapPending)
+					placeWrap(aVoice);
+			}
 			mEngineTempo = mTempo;
 			mEnginePitch = mPitch;
 			mEngine->setTempo(mEngineTempo);
