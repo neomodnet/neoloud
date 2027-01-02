@@ -710,11 +710,11 @@ result WavStream::loadffmpeg(File *fp)
 		mChannels = MAX_CHANNELS;
 	}
 	mBaseSamplerate = (float)FFmpeg::getSampleRate(decoder);
-	mSampleCount = (unsigned int)FFmpeg::getTotalFrameCount(decoder);
+	mSampleCount = (unsigned int)FFmpeg::findTotalFrameCount(decoder);
 	mFiletype = WAVSTREAM_FFMPEG;
 
 	FFmpeg::close(decoder);
-	return SO_NO_ERROR;
+	return outOfMemory ? OUT_OF_MEMORY : SO_NO_ERROR;
 }
 
 result WavStream::load(const char *aFilename)

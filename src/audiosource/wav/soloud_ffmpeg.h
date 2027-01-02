@@ -75,7 +75,10 @@ FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot = false);
 void close(FFmpegDecoder *decoder);
 unsigned int getChannels(FFmpegDecoder *decoder);
 unsigned int getSampleRate(FFmpegDecoder *decoder);
+// what the file says, or an estimate
 unsigned long long getTotalFrameCount(FFmpegDecoder *decoder);
+// the exact number, if it can be found out by decoding only the end of the file. moves the position
+unsigned long long findTotalFrameCount(FFmpegDecoder *decoder);
 unsigned long long getCurrentFrame(FFmpegDecoder *decoder);
 bool seekToFrame(FFmpegDecoder *decoder, unsigned long long frameIndex);
 // buffer can be null to skip the frames
@@ -96,12 +99,12 @@ typedef unsigned int result;
 namespace FFmpeg
 {
 struct FFmpegDecoder{};
-inline result loadToMemory(File *, float **, unsigned int *, unsigned int *, float *) { return 7; }
 inline FFmpegDecoder *open(File *, bool &, bool = false) { return nullptr; }
 inline void close(FFmpegDecoder *) { ; }
 inline unsigned int getChannels(FFmpegDecoder *) { return 0; }
 inline unsigned int getSampleRate(FFmpegDecoder *) { return 0; }
 inline unsigned long long getTotalFrameCount(FFmpegDecoder *) { return 0; }
+inline unsigned long long findTotalFrameCount(FFmpegDecoder *) { return 0; }
 inline unsigned long long getCurrentFrame(FFmpegDecoder *) { return 0; }
 inline bool seekToFrame(FFmpegDecoder *, unsigned long long) { return false; }
 inline unsigned long long readFrames(FFmpegDecoder *, unsigned long long, float *) { return 0; }

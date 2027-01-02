@@ -65,6 +65,7 @@ namespace SoLoud::FFmpeg::FFmpegLoader::FFmpegFuncs
 	X(av_packet_free) \
 	X(av_packet_unref) \
 	X(avcodec_alloc_context3) \
+	X(avcodec_descriptor_get) \
 	X(avcodec_find_decoder) \
 	X(avcodec_flush_buffers) \
 	X(avcodec_free_context) \

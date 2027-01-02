@@ -26,6 +26,7 @@ freely, subject to the following restrictions:
 
 #include <algorithm>
 #include <errno.h>
+#include <limits.h>
 #include <new>
 #include <stdint.h>
 #include <stdio.h>
@@ -654,6 +655,27 @@ unsigned int getSampleRate(FFmpegDecoder *decoder)
 unsigned long long getTotalFrameCount(FFmpegDecoder *decoder)
 {
 	return decoder->totalFrames;
+}
+
+unsigned long long findTotalFrameCount(FFmpegDecoder *decoder)
+{
+	const AVFormatContext *format = decoder->formatContext;
+	const AVStream *stream = format->streams[decoder->audioStreamIndex];
+	const bool estimated = format->duration_estimation_method == AVFMT_DURATION_FROM_BITRATE || (stream->duration <= 0 && format->duration <= 0);
+
+	// only lossy codecs add samples at the start and end, which containers don't always account for
+	const AVCodecDescriptor *descriptor = avcodec_descriptor_get(stream->codecpar->codec_id);
+	if (!estimated && descriptor && !(descriptor->props & AV_CODEC_PROP_LOSSY))
+		return decoder->totalFrames;
+
+	// decode the end of the file to see where it is
+	if (!seekToFrame(decoder, decoder->totalFrames))
+		return decoder->totalFrames;
+	readFrames(decoder, UINT_MAX, nullptr);
+
+	// if the length isn't an estimate, it can only be too long
+	const unsigned long long end = getCurrentFrame(decoder);
+	return estimated ? end : std::min(end, decoder->totalFrames);
 }
 
 unsigned long long getCurrentFrame(FFmpegDecoder *decoder)
