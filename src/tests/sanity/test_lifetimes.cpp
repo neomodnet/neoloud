@@ -7,6 +7,7 @@
 #include "soloud_echofilter.h"
 #include "soloud_monotone.h"
 #include "soloud_queue.h"
+#include "soloud_sfxr.h"
 #include "soloud_tedsid.h"
 #include "soloud_vizsn.h"
 #include "soloud_wavstream.h"
@@ -215,6 +216,18 @@ void testLifetimes()
 	// sample rate and channel count the wrong way around
 	SoLoud::Wav wav;
 	CHECK(wav.loadRawWave(scratch, 2048, 2, 44100, true) == SoLoud::INVALID_PARAMETER);
+
+	// a sound effect which has ended stays that way, even if more is read from it
+	{
+		SoLoud::Sfxr sfxr;
+		CHECK_RES(sfxr.loadPreset(SoLoud::Sfxr::COIN, 0));
+		std::unique_ptr<SoLoud::AudioSourceInstance> instance(sfxr.createInstance());
+		const unsigned int maxReads = 1000;
+		for (unsigned int i = 0; i < maxReads && !instance->hasEnded(); i++)
+			instance->getAudio(scratch, 512, 512);
+		CHECK(instance->hasEnded());
+		CHECK(instance->getAudio(scratch, 512, 512) == 0);
+	}
 
 	soloud.deinit();
 }
