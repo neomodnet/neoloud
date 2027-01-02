@@ -241,7 +241,7 @@ unsigned int VizsnInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead
 {
 	unsigned int idx = 0;
 	int i, j;
-	if (aBuffer == nullptr || mS == nullptr)
+	if (mS == nullptr)
 		return 0;
 	if (mBufwrite > mBufread)
 	{

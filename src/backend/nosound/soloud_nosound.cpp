@@ -69,10 +69,6 @@ static void nosoundThread(void *aParam)
 
 static void nosoundCleanup(Soloud *aSoloud)
 {
-	if (nullptr == aSoloud->mBackendData)
-	{
-		return;
-	}
 	SoLoudNosoundData *data = static_cast<SoLoudNosoundData *>(aSoloud->mBackendData);
 	data->mRunning = false;
 	if (data->mThreadHandle)

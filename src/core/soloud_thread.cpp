@@ -63,13 +63,10 @@ void destroyMutex(void *aHandle)
 void lockMutex(void *aHandle)
 {
 	auto *flag = static_cast<std::atomic_flag *>(aHandle);
-	if (flag)
+	while (flag->test_and_set(std::memory_order_acquire))
 	{
-		while (flag->test_and_set(std::memory_order_acquire))
+		while (flag->test(std::memory_order_relaxed))
 		{
-			while (flag->test(std::memory_order_relaxed))
-			{
-			}
 		}
 	}
 }
@@ -77,10 +74,7 @@ void lockMutex(void *aHandle)
 void unlockMutex(void *aHandle)
 {
 	auto *flag = static_cast<std::atomic_flag *>(aHandle);
-	if (flag)
-	{
-		flag->clear(std::memory_order_release);
-	}
+	flag->clear(std::memory_order_release);
 }
 
 #elif defined(_WIN32)
@@ -97,29 +91,20 @@ void *createMutex()
 void destroyMutex(void *aHandle)
 {
 	auto *mutex = static_cast<CRITICAL_SECTION *>(aHandle);
-	if (mutex)
-	{
-		DeleteCriticalSection(mutex);
-		delete mutex;
-	}
+	DeleteCriticalSection(mutex);
+	delete mutex;
 }
 
 void lockMutex(void *aHandle)
 {
 	auto *mutex = static_cast<CRITICAL_SECTION *>(aHandle);
-	if (mutex)
-	{
-		EnterCriticalSection(mutex);
-	}
+	EnterCriticalSection(mutex);
 }
 
 void unlockMutex(void *aHandle)
 {
 	auto *mutex = static_cast<CRITICAL_SECTION *>(aHandle);
-	if (mutex)
-	{
-		LeaveCriticalSection(mutex);
-	}
+	LeaveCriticalSection(mutex);
 }
 
 #else
@@ -134,29 +119,20 @@ void *createMutex()
 void destroyMutex(void *aHandle)
 {
 	auto *mutex = static_cast<pthread_mutex_t *>(aHandle);
-	if (mutex)
-	{
-		pthread_mutex_destroy(mutex);
-		delete mutex;
-	}
+	pthread_mutex_destroy(mutex);
+	delete mutex;
 }
 
 void lockMutex(void *aHandle)
 {
 	auto *mutex = static_cast<pthread_mutex_t *>(aHandle);
-	if (mutex)
-	{
-		pthread_mutex_lock(mutex);
-	}
+	pthread_mutex_lock(mutex);
 }
 
 void unlockMutex(void *aHandle)
 {
 	auto *mutex = static_cast<pthread_mutex_t *>(aHandle);
-	if (mutex)
-	{
-		pthread_mutex_unlock(mutex);
-	}
+	pthread_mutex_unlock(mutex);
 }
 
 #endif
@@ -357,22 +333,19 @@ void Pool::addWork(PoolTask *aTask)
 	}
 	else
 	{
-		if (mWorkMutex)
-			lockMutex(mWorkMutex);
+		lockMutex(mWorkMutex);
 		if (mMaxTask == MAX_THREADPOOL_TASKS)
 		{
 			// If we're at max tasks, do the task on calling thread
 			// (we're in trouble anyway, might as well slow down adding more work)
-			if (mWorkMutex)
-				unlockMutex(mWorkMutex);
+			unlockMutex(mWorkMutex);
 			aTask->work();
 		}
 		else
 		{
 			mTaskArray[mMaxTask] = aTask;
 			mMaxTask++;
-			if (mWorkMutex)
-				unlockMutex(mWorkMutex);
+			unlockMutex(mWorkMutex);
 		}
 	}
 }
@@ -380,8 +353,7 @@ void Pool::addWork(PoolTask *aTask)
 PoolTask *Pool::getWork()
 {
 	PoolTask *t = nullptr;
-	if (mWorkMutex)
-		lockMutex(mWorkMutex);
+	lockMutex(mWorkMutex);
 	if (mMaxTask > 0)
 	{
 		int r = mRobin % mMaxTask;
@@ -390,8 +362,7 @@ PoolTask *Pool::getWork()
 		mTaskArray[r] = mTaskArray[mMaxTask - 1];
 		mMaxTask--;
 	}
-	if (mWorkMutex)
-		unlockMutex(mWorkMutex);
+	unlockMutex(mWorkMutex);
 	return t;
 }
 } // namespace SoLoud::Thread

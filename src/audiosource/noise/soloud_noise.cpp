@@ -42,8 +42,6 @@ NoiseInstance::~NoiseInstance() {}
 
 unsigned int NoiseInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
 {
-	if (aBuffer == nullptr)
-		return 0;
 	int octavestep[10];
 	float octavevalue[10];
 	float totalscale = 0;

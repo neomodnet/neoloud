@@ -42,8 +42,6 @@ AyInstance::AyInstance(Ay *aParent)
 
 unsigned int AyInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
 {
-	if (aBuffer == nullptr)
-		return 0;
 	int samples = mChip->play(aBuffer, aSamplesToRead);
 	return samples;
 }
@@ -96,8 +94,6 @@ Ay::~Ay()
 
 result Ay::loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy, bool aTakeOwnership)
 {
-	if (!aMem || aLength == 0)
-		return INVALID_PARAMETER;
 	MemoryFile mf;
 	result res = mf.openMem(aMem, aLength, aCopy, aTakeOwnership);
 	if (res != SO_NO_ERROR)
@@ -110,8 +106,6 @@ result Ay::loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy, 
 
 result Ay::load(const char *aFilename)
 {
-	if (!aFilename)
-		return INVALID_PARAMETER;
 	DiskFile df;
 	result res = df.open(aFilename);
 	if (res != SO_NO_ERROR)

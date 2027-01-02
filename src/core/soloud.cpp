@@ -756,7 +756,7 @@ unsigned int Soloud::resampleVoicePrecise_internal(AudioSourceInstance *voice,
 {
 	using namespace ResamplingConstants;
 
-	if (outputSamples == 0 || !voice)
+	if (outputSamples == 0)
 		return 0;
 
 	// Calculate step size: how much we advance in source per output sample

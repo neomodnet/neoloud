@@ -91,7 +91,7 @@ void Soloud::setFilterParameter(handle aVoiceHandle, unsigned int aFilterId, uns
 	}
 
 	FOR_ALL_VOICES_PRE
-	if (mVoice[ch] && mVoice[ch]->mFilter[aFilterId])
+	if (mVoice[ch]->mFilter[aFilterId])
 	{
 		mVoice[ch]->mFilter[aFilterId]->setFilterParameter(aAttributeId, aValue);
 	}
@@ -115,7 +115,7 @@ void Soloud::fadeFilterParameter(handle aVoiceHandle, unsigned int aFilterId, un
 	}
 
 	FOR_ALL_VOICES_PRE
-	if (mVoice[ch] && mVoice[ch]->mFilter[aFilterId])
+	if (mVoice[ch]->mFilter[aFilterId])
 	{
 		mVoice[ch]->mFilter[aFilterId]->fadeFilterParameter(aAttributeId, aTo, aTime, mStreamTime);
 	}
@@ -139,7 +139,7 @@ void Soloud::oscillateFilterParameter(handle aVoiceHandle, unsigned int aFilterI
 	}
 
 	FOR_ALL_VOICES_PRE
-	if (mVoice[ch] && mVoice[ch]->mFilter[aFilterId])
+	if (mVoice[ch]->mFilter[aFilterId])
 	{
 		mVoice[ch]->mFilter[aFilterId]->oscillateFilterParameter(aAttributeId, aFrom, aTo, aTime, mStreamTime);
 	}

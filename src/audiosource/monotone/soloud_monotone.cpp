@@ -64,7 +64,7 @@ MonotoneInstance::MonotoneInstance(Monotone *aParent)
 
 unsigned int MonotoneInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
 {
-	if (aBuffer == nullptr || mParent->mSong.mPatternData == nullptr)
+	if (mParent->mSong.mPatternData == nullptr)
 		return 0;
 	int samplesPerTick = (int)std::floor(mSamplerate / 60);
 	unsigned int i;

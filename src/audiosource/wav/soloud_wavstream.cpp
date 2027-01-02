@@ -84,8 +84,7 @@ Return drlib_tell_func(void *pUserData, Cursor *pCursor)
 
 void WavStreamInstance::FileInstanceHandle::fileDeleter(File *rawFile)
 {
-	if (rawFile)
-		delete rawFile;
+	delete rawFile;
 }
 
 WavStreamInstance::WavStreamInstance(WavStream *aParent)
@@ -145,7 +144,7 @@ WavStreamInstance::WavStreamInstance(WavStream *aParent)
 		if (drmp3_init(drmp3Temp.get(), drlib_read_func, drlib_seek_func, drlib_tell_func, nullptr, (void *)mFile, nullptr))
 		{
 			mDrmp3 = drmp3Temp.release();
-			if (mParent->mMp3SeekPointCount > 0 && mParent->mMp3SeekPoints != nullptr)
+			if (mParent->mMp3SeekPointCount > 0)
 				drmp3_bind_seek_table(mDrmp3, mParent->mMp3SeekPointCount, mParent->mMp3SeekPoints.get());
 		}
 	}
@@ -203,7 +202,7 @@ unsigned int WavStreamInstance::getAudio(float *aBuffer, unsigned int aSamplesTo
 {
 	unsigned int offset = 0;
 	float tmp[SAMPLE_GRANULARITY * MAX_CHANNELS];
-	if (aBuffer == nullptr || mFile == nullptr || !haveCodec())
+	if (!haveCodec())
 		return 0;
 	switch (mParent->mFiletype)
 	{

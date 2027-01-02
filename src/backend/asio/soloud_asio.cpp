@@ -591,9 +591,6 @@ result open_driver(AsioData *data, const AsioDriverEntry &aEntry)
 void asio_deinit(Soloud *aSoloud)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	if (!data)
-		return;
-
 	on_init_thread(data, "deinit"); // can only warn here, the driver has to go regardless
 	close_driver(data);
 	if (data->comInitialized)
@@ -607,7 +604,7 @@ void asio_deinit(Soloud *aSoloud)
 result asio_pause(Soloud *aSoloud)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	if (!data || !data->driver || !on_init_thread(data, "pause"))
+	if (!data->driver || !on_init_thread(data, "pause"))
 		return INVALID_PARAMETER;
 
 	stop_driver(data);
@@ -617,7 +614,7 @@ result asio_pause(Soloud *aSoloud)
 result asio_resume(Soloud *aSoloud)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	if (!data || !data->driver || !on_init_thread(data, "resume"))
+	if (!data->driver || !on_init_thread(data, "resume"))
 		return INVALID_PARAMETER;
 
 	if (data->running.load())
@@ -628,7 +625,7 @@ result asio_resume(Soloud *aSoloud)
 result asio_get_current_device(Soloud *aSoloud, DeviceInfo *pDeviceInfo)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	if (!data || !data->driver)
+	if (!data->driver)
 		return INVALID_PARAMETER;
 
 	*pDeviceInfo = data->currentDevice;
@@ -638,7 +635,7 @@ result asio_get_current_device(Soloud *aSoloud, DeviceInfo *pDeviceInfo)
 result asio_set_device(Soloud *aSoloud, const char *aDeviceIdentifier)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	if (!data || !on_init_thread(data, "setDevice"))
+	if (!on_init_thread(data, "setDevice"))
 		return INVALID_PARAMETER;
 
 	AsioDriverEntry entry{};
@@ -677,7 +674,7 @@ result asio_set_device(Soloud *aSoloud, const char *aDeviceIdentifier)
 result asio_get_device_latency(Soloud *aSoloud, unsigned int *pLatencyFrames, unsigned int *pCallbackFrames)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	if (!data || !data->driver || !on_init_thread(data, "getDeviceLatency"))
+	if (!data->driver || !on_init_thread(data, "getDeviceLatency"))
 		return INVALID_PARAMETER;
 
 	long inputLatency = 0, outputLatency = 0;
@@ -692,7 +689,7 @@ result asio_get_device_latency(Soloud *aSoloud, unsigned int *pLatencyFrames, un
 result asio_get_buffer_size_limits(Soloud *aSoloud, unsigned int *pMinSize, unsigned int *pMaxSize, unsigned int *pPreferredSize, int *pGranularity)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	if (!data || !data->driver || !on_init_thread(data, "getBufferSizeLimits"))
+	if (!data->driver || !on_init_thread(data, "getBufferSizeLimits"))
 		return INVALID_PARAMETER;
 
 	// queried live, since the control panel can change these at any time
@@ -710,7 +707,7 @@ result asio_get_buffer_size_limits(Soloud *aSoloud, unsigned int *pMinSize, unsi
 result asio_open_control_panel(Soloud *aSoloud)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	if (!data || !data->driver || !on_init_thread(data, "openDeviceControlPanel"))
+	if (!data->driver || !on_init_thread(data, "openDeviceControlPanel"))
 		return INVALID_PARAMETER;
 
 	ASIOError err = data->driver->controlPanel();
@@ -722,15 +719,12 @@ result asio_open_control_panel(Soloud *aSoloud)
 bool asio_is_device_lost(Soloud *aSoloud)
 {
 	AsioData *data = static_cast<AsioData *>(aSoloud->mBackendData);
-	return data && data->deviceLost.load();
+	return data->deviceLost.load();
 }
 } // namespace
 
 result asio_enumerate_devices(Soloud *aSoloud)
 {
-	if (!aSoloud)
-		return INVALID_PARAMETER;
-
 	std::vector<AsioDriverEntry> drivers;
 	enumerate_drivers(drivers);
 

@@ -622,7 +622,7 @@ extern "C"
 	unsigned int Soloud_getLoopCount(Soloud *aSoloud, unsigned int aVoiceHandle);
 	// Get audiosource-specific information from a voice.
 	float Soloud_getInfo(Soloud *aSoloud, unsigned int aVoiceHandle, unsigned int aInfoKey);
-	// Create a voice group. Returns 0 if unable (out of voice groups / out of memory)
+	// Create a voice group. Returns 0 if unable (out of voice groups)
 	unsigned int Soloud_createVoiceGroup(Soloud *aSoloud);
 	// Destroy a voice group.
 	int Soloud_destroyVoiceGroup(Soloud *aSoloud, unsigned int aVoiceGroupHandle);

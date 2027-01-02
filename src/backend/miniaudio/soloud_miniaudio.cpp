@@ -130,9 +130,6 @@ void soloud_miniaudio_log_callback(void *pUserData, ma_uint32 level, const char 
 // check if device supports exclusive mode by examining native data formats
 bool device_supports_exclusive_mode(const ma_device_info *pDeviceInfo)
 {
-	if (!pDeviceInfo)
-		return false;
-
 	for (ma_uint32 i = 0; i < pDeviceInfo->nativeDataFormatCount; i++)
 	{
 		if (pDeviceInfo->nativeDataFormats[i].flags & MA_DATA_FORMAT_FLAG_EXCLUSIVE_MODE)
@@ -164,9 +161,6 @@ ma_share_mode parse_share_mode_from_identifier(const char *identifier)
 // remove share mode suffix from identifier to get base identifier for device matching
 void get_base_identifier(const char *identifier, char *baseIdentifier, size_t baseIdentifierSize)
 {
-	if (!identifier || !baseIdentifier || baseIdentifierSize == 0)
-		return;
-
 	size_t len = strlen(identifier);
 
 	// remove "_e" or "_s" suffix if present
@@ -344,33 +338,30 @@ void soloud_miniaudio_audiomixer(ma_device *pDevice, void *pOutput, const void *
 	if (!(data->soloudInitialized.load(std::memory_order_acquire) && data->deviceValid.load(std::memory_order_relaxed)))
 	{
 		// output silence when device is invalid
-		if (pOutput)
+		size_t bytes = static_cast<unsigned long>(frameCount) * pDevice->playback.channels;
+		switch (pDevice->playback.internalFormat)
 		{
-			size_t bytes = static_cast<unsigned long>(frameCount) * pDevice->playback.channels;
-			switch (pDevice->playback.internalFormat)
-			{
-			case ma_format_s16:
-				bytes *= sizeof(short);
-				memset(pOutput, 0, bytes);
-				break;
-			case ma_format_u8:
-				bytes *= sizeof(unsigned char);
-				memset(pOutput, 128, bytes);
-				break;
-			case ma_format_s24:
-				bytes *= 3;
-				memset(pOutput, 0, bytes);
-				break;
-			case ma_format_s32:
-				bytes *= sizeof(int);
-				memset(pOutput, 0, bytes);
-				break;
-			case ma_format_f32:
-			default:
-				bytes *= sizeof(float);
-				memset(pOutput, 0, bytes);
-				break;
-			}
+		case ma_format_s16:
+			bytes *= sizeof(short);
+			memset(pOutput, 0, bytes);
+			break;
+		case ma_format_u8:
+			bytes *= sizeof(unsigned char);
+			memset(pOutput, 128, bytes);
+			break;
+		case ma_format_s24:
+			bytes *= 3;
+			memset(pOutput, 0, bytes);
+			break;
+		case ma_format_s32:
+			bytes *= sizeof(int);
+			memset(pOutput, 0, bytes);
+			break;
+		case ma_format_f32:
+		default:
+			bytes *= sizeof(float);
+			memset(pOutput, 0, bytes);
+			break;
 		}
 		return;
 	}
@@ -475,6 +466,7 @@ ma_device_config create_device_config(MiniaudioData *data, ma_share_mode shareMo
 	config.playback.format = ma_format_unknown; // default device format, we'll do the conversion ourselves
 	config.playback.channels = data->requestedChannels;
 	config.playback.shareMode = shareMode;
+	config.playback.pDeviceID = pDeviceID;
 	config.dataCallback = soloud_miniaudio_audiomixer;
 	config.notificationCallback = soloud_miniaudio_notification_callback;
 	config.pUserData = (void *)data;
@@ -484,9 +476,6 @@ ma_device_config create_device_config(MiniaudioData *data, ma_share_mode shareMo
 #if SL_MA_VERSION < 12
 	config.performanceProfile = ma_performance_profile_low_latency;
 #endif
-
-	if (pDeviceID)
-		config.playback.pDeviceID = pDeviceID;
 
 	if (data->requestedSampleRate > 0)
 		config.sampleRate = data->requestedSampleRate;
@@ -596,9 +585,6 @@ ma_result init_device_with_id(MiniaudioData *data, ma_share_mode shareMode, cons
 // convert ma_device_info to generic DeviceInfo
 void convert_device_info(const ma_device_info *pMaInfo, DeviceInfo *pGenericInfo, ma_share_mode shareMode, SL_MA_BACKEND_TYPE backend)
 {
-	if (!pMaInfo || !pGenericInfo)
-		return;
-
 	// copy name with bounds checking
 	size_t nameLen = strlen(&pMaInfo->name[0]);
 	if (nameLen >= sizeof(pGenericInfo->name))
@@ -694,9 +680,6 @@ result enumerate_context_devices(ma_context *pContext, SL_MA_BACKEND_TYPE backen
 // get current device information
 result miniaudio_get_current_device_info(Soloud *aSoloud, DeviceInfo *pDeviceInfo)
 {
-	if (!aSoloud || !pDeviceInfo)
-		return INVALID_PARAMETER;
-
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
 	if (!data || !data->hasCurrentDeviceInfo)
 		return INVALID_PARAMETER;
@@ -711,9 +694,6 @@ result miniaudio_get_current_device_info(Soloud *aSoloud, DeviceInfo *pDeviceInf
 // switch to a different playback device
 result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 {
-	if (!aSoloud)
-		return INVALID_PARAMETER;
-
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
 	if (!data || !data->contextInitialized)
 		return INVALID_PARAMETER;
@@ -859,15 +839,9 @@ result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 
 result miniaudio_enumerate_devices(Soloud *aSoloud)
 {
-	if (!aSoloud)
-		return INVALID_PARAMETER;
-
 	if (aSoloud->mBackendID == Soloud::MINIAUDIO)
 	{
 		auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
-		if (!data || !data->contextInitialized)
-			return INVALID_PARAMETER;
-
 		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		return enumerate_context_devices(&data->context, data->currentBackend, aSoloud);
 	}

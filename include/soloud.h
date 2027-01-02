@@ -544,7 +544,7 @@ public:
 	// Get audiosource-specific information from a voice.
 	float getInfo(handle aVoiceHandle, unsigned int aInfoKey);
 
-	// Create a voice group. Returns 0 if unable (out of voice groups / out of memory)
+	// Create a voice group. Returns 0 if unable (out of voice groups)
 	handle createVoiceGroup();
 	// Destroy a voice group.
 	result destroyVoiceGroup(handle aVoiceGroupHandle);

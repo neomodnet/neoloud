@@ -74,16 +74,6 @@ result FilterInstance::initParams(int aNumParams)
 	mParam = new float[mNumParams];
 	mParamFader = new Fader[mNumParams];
 
-	if (mParam == nullptr || mParamFader == nullptr)
-	{
-		delete[] mParam;
-		delete[] mParamFader;
-		mParam = nullptr;
-		mParamFader = nullptr;
-		mNumParams = 0;
-		return OUT_OF_MEMORY;
-	}
-
 	unsigned int i;
 	for (i = 0; i < mNumParams; i++)
 	{

@@ -69,11 +69,8 @@ result Soloud::setVoiceRelativePlaySpeed_internal(unsigned int aVoice, float aSp
 		return INVALID_PARAMETER;
 	}
 
-	if (mVoice[aVoice])
-	{
-		mVoice[aVoice]->mSetRelativePlaySpeed = aSpeed;
-		updateVoiceRelativePlaySpeed_internal(aVoice);
-	}
+	mVoice[aVoice]->mSetRelativePlaySpeed = aSpeed;
+	updateVoiceRelativePlaySpeed_internal(aVoice);
 
 	return 0;
 }
@@ -88,14 +85,11 @@ result Soloud::setVoiceTempo_internal(unsigned int aVoice, float aTempo)
 	}
 
 	AudioSourceInstance *voice = mVoice[aVoice];
-	if (voice)
-	{
-		if (!voice->mStretcher && aTempo == 1.0f)
-			return SO_NO_ERROR;
-		engageVoiceTimeStretch_internal(voice);
-		voice->mStretcher->setTempo(aTempo);
-		settleVoiceTimeStretch_internal(voice);
-	}
+	if (!voice->mStretcher && aTempo == 1.0f)
+		return SO_NO_ERROR;
+	engageVoiceTimeStretch_internal(voice);
+	voice->mStretcher->setTempo(aTempo);
+	settleVoiceTimeStretch_internal(voice);
 	return SO_NO_ERROR;
 }
 
@@ -109,14 +103,11 @@ result Soloud::setVoicePitchShift_internal(unsigned int aVoice, float aFactor)
 	}
 
 	AudioSourceInstance *voice = mVoice[aVoice];
-	if (voice)
-	{
-		if (!voice->mStretcher && aFactor == 1.0f)
-			return SO_NO_ERROR;
-		engageVoiceTimeStretch_internal(voice);
-		voice->mStretcher->setPitch(aFactor);
-		settleVoiceTimeStretch_internal(voice);
-	}
+	if (!voice->mStretcher && aFactor == 1.0f)
+		return SO_NO_ERROR;
+	engageVoiceTimeStretch_internal(voice);
+	voice->mStretcher->setPitch(aFactor);
+	settleVoiceTimeStretch_internal(voice);
 	return SO_NO_ERROR;
 }
 
@@ -175,34 +166,31 @@ void Soloud::setVoicePan_internal(unsigned int aVoice, float aPan)
 {
 	SOLOUD_ASSERT(aVoice < VOICE_COUNT);
 	SOLOUD_ASSERT(mInsideAudioThreadMutex);
-	if (mVoice[aVoice])
+	mVoice[aVoice]->mPan = aPan;
+	float l = (float)cos((aPan + 1) * M_PI / 4);
+	float r = (float)sin((aPan + 1) * M_PI / 4);
+	mVoice[aVoice]->mChannelVolume[0] = l;
+	mVoice[aVoice]->mChannelVolume[1] = r;
+	if (mVoice[aVoice]->mChannels == 4)
 	{
-		mVoice[aVoice]->mPan = aPan;
-		float l = (float)cos((aPan + 1) * M_PI / 4);
-		float r = (float)sin((aPan + 1) * M_PI / 4);
-		mVoice[aVoice]->mChannelVolume[0] = l;
-		mVoice[aVoice]->mChannelVolume[1] = r;
-		if (mVoice[aVoice]->mChannels == 4)
-		{
-			mVoice[aVoice]->mChannelVolume[2] = l;
-			mVoice[aVoice]->mChannelVolume[3] = r;
-		}
-		if (mVoice[aVoice]->mChannels == 6)
-		{
-			mVoice[aVoice]->mChannelVolume[2] = 1.0f / (float)std::sqrt(2.0f);
-			mVoice[aVoice]->mChannelVolume[3] = 1;
-			mVoice[aVoice]->mChannelVolume[4] = l;
-			mVoice[aVoice]->mChannelVolume[5] = r;
-		}
-		if (mVoice[aVoice]->mChannels == 8)
-		{
-			mVoice[aVoice]->mChannelVolume[2] = 1.0f / (float)std::sqrt(2.0f);
-			mVoice[aVoice]->mChannelVolume[3] = 1;
-			mVoice[aVoice]->mChannelVolume[4] = l;
-			mVoice[aVoice]->mChannelVolume[5] = r;
-			mVoice[aVoice]->mChannelVolume[6] = l;
-			mVoice[aVoice]->mChannelVolume[7] = r;
-		}
+		mVoice[aVoice]->mChannelVolume[2] = l;
+		mVoice[aVoice]->mChannelVolume[3] = r;
+	}
+	if (mVoice[aVoice]->mChannels == 6)
+	{
+		mVoice[aVoice]->mChannelVolume[2] = 1.0f / (float)std::sqrt(2.0f);
+		mVoice[aVoice]->mChannelVolume[3] = 1;
+		mVoice[aVoice]->mChannelVolume[4] = l;
+		mVoice[aVoice]->mChannelVolume[5] = r;
+	}
+	if (mVoice[aVoice]->mChannels == 8)
+	{
+		mVoice[aVoice]->mChannelVolume[2] = 1.0f / (float)std::sqrt(2.0f);
+		mVoice[aVoice]->mChannelVolume[3] = 1;
+		mVoice[aVoice]->mChannelVolume[4] = l;
+		mVoice[aVoice]->mChannelVolume[5] = r;
+		mVoice[aVoice]->mChannelVolume[6] = l;
+		mVoice[aVoice]->mChannelVolume[7] = r;
 	}
 }
 
@@ -211,11 +199,8 @@ void Soloud::setVoiceVolume_internal(unsigned int aVoice, float aVolume)
 	SOLOUD_ASSERT(aVoice < VOICE_COUNT);
 	SOLOUD_ASSERT(mInsideAudioThreadMutex);
 	mActiveVoiceDirty = true;
-	if (mVoice[aVoice])
-	{
-		mVoice[aVoice]->mSetVolume = aVolume;
-		updateVoiceVolume_internal(aVoice);
-	}
+	mVoice[aVoice]->mSetVolume = aVolume;
+	updateVoiceVolume_internal(aVoice);
 }
 
 void Soloud::stopVoice_internal(unsigned int aVoice)

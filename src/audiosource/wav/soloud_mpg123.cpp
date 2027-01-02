@@ -43,8 +43,6 @@ struct MPG123Decoder
 	{
 		void operator()(mpg123_handle *handle) const
 		{
-			if (!handle)
-				return;
 			mpg123_close(handle);
 			mpg123_delete(handle);
 		}
@@ -106,9 +104,6 @@ off_t seekCallback(void *handle, off_t offset, int whence)
 
 MPG123Decoder *open(File *aFile)
 {
-	if (!aFile)
-		return nullptr;
-
 	auto decoder = std::make_unique<MPG123Decoder>();
 	memset((void *)decoder.get(), 0, sizeof(MPG123Decoder));
 
@@ -236,32 +231,26 @@ MPG123Decoder *open(File *aFile)
 
 void close(MPG123Decoder *aDecoder)
 {
-	if (!aDecoder)
-		return;
-
 	delete aDecoder;
 }
 
 int getChannels(MPG123Decoder *aDecoder)
 {
-	return aDecoder ? aDecoder->channels : 0;
+	return aDecoder->channels;
 }
 
 int getSampleRate(MPG123Decoder *aDecoder)
 {
-	return aDecoder ? static_cast<int>(aDecoder->rate) : 0;
+	return static_cast<int>(aDecoder->rate);
 }
 
 off_t getTotalFrameCount(MPG123Decoder *aDecoder)
 {
-	return aDecoder ? aDecoder->totalFrames : 0;
+	return aDecoder->totalFrames;
 }
 
 size_t readFrames(MPG123Decoder *aDecoder, size_t aFrameCount, float *aBuffer)
 {
-	if (!aDecoder || !aDecoder->handle || !aBuffer)
-		return 0;
-
 	size_t done = 0;
 	size_t requiredBytes = aFrameCount * aDecoder->channels * sizeof(float);
 
@@ -315,9 +304,6 @@ size_t readFrames(MPG123Decoder *aDecoder, size_t aFrameCount, float *aBuffer)
 
 off_t seekToFrame(MPG123Decoder *aDecoder, off_t aFrame)
 {
-	if (!aDecoder || !aDecoder->handle)
-		return -1;
-
 	off_t result = mpg123_seek(aDecoder->handle, aFrame, SEEK_SET);
 
 	if (result == MPG123_DONE)
@@ -330,9 +316,6 @@ off_t seekToFrame(MPG123Decoder *aDecoder, off_t aFrame)
 
 off_t getCurrentFrame(MPG123Decoder *aDecoder)
 {
-	if (!aDecoder || !aDecoder->handle)
-		return 0;
-
 	off_t result = mpg123_tell(aDecoder->handle);
 
 	if (result == MPG123_DONE)
@@ -345,9 +328,6 @@ off_t getCurrentFrame(MPG123Decoder *aDecoder)
 
 bool isAtEnd(MPG123Decoder *aDecoder)
 {
-	if (!aDecoder || !aDecoder->handle)
-		return true;
-
 	return aDecoder->ended;
 }
 } // namespace SoLoud::MPG123

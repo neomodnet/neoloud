@@ -89,7 +89,7 @@ struct FFmpegDecoder
 static int ffmpeg_read_func(void *opaque, unsigned char *buf, int buf_size)
 {
 	FFmpegIOContext *ctx = (FFmpegIOContext *)opaque;
-	if (!ctx || !ctx->file || !buf || buf_size <= 0)
+	if (buf_size <= 0)
 		return AVERROR_EOF;
 
 	int remaining = ctx->file->length() - ctx->pos;
@@ -108,8 +108,6 @@ static int ffmpeg_read_func(void *opaque, unsigned char *buf, int buf_size)
 static int64_t ffmpeg_seek_func(void *opaque, int64_t offset, int whence)
 {
 	FFmpegIOContext *ctx = (FFmpegIOContext *)opaque;
-	if (!ctx || !ctx->file)
-		return -1;
 
 	switch (whence)
 	{
@@ -206,7 +204,7 @@ static bool decodeNextFrame(FFmpegDecoder *decoder)
 
 static void convertFrameToBuffer(FFmpegDecoder *decoder)
 {
-	if (!decoder->frame || decoder->frame->nb_samples <= 0)
+	if (decoder->frame->nb_samples <= 0)
 		return;
 
 	unsigned int samples = decoder->frame->nb_samples;
@@ -277,9 +275,6 @@ static void convertFrameToBuffer(FFmpegDecoder *decoder)
 
 FFmpegDecoder *open(File *aFile, bool oneshot)
 {
-	if (!aFile)
-		return nullptr;
-
 	auto *decoder = new FFmpegDecoder();
 	memset((void *)decoder, 0, sizeof(FFmpegDecoder));
 
@@ -463,55 +458,24 @@ cleanup:
 
 void close(FFmpegDecoder *decoder)
 {
-	if (!decoder)
-		return;
-
-	// cleanup format context
-	if (decoder->formatContext)
-	{
-		avformat_close_input(&decoder->formatContext);
-		decoder->formatContext = nullptr;
-	}
-
-	// cleanup codec context
-	if (decoder->codecContext)
-	{
-		avcodec_free_context(&decoder->codecContext);
-		decoder->codecContext = nullptr;
-	}
-
-	// cleanup resampler
-	if (decoder->swrContext)
-	{
-		swr_free(&decoder->swrContext);
-		decoder->swrContext = nullptr;
-	}
-
-	if (decoder->frame)
-	{
-		av_frame_free(&decoder->frame);
-		decoder->frame = nullptr;
-	}
-
-	if (decoder->packet)
-	{
-		av_packet_free(&decoder->packet);
-		decoder->packet = nullptr;
-	}
+	// these do nothing for whatever open() didn't get to
+	avformat_close_input(&decoder->formatContext);
+	avcodec_free_context(&decoder->codecContext);
+	swr_free(&decoder->swrContext);
+	av_frame_free(&decoder->frame);
+	av_packet_free(&decoder->packet);
 
 	// cleanup channel layout
 	av_channel_layout_uninit(&decoder->channelLayout);
 
 	// cleanup io context
-	unsigned char *bufferToFree = nullptr;
 	if (decoder->avioContext)
 	{
-		bufferToFree = decoder->avioContext->buffer;
+		unsigned char *bufferToFree = decoder->avioContext->buffer;
 		avio_context_free(&decoder->avioContext);
-		if (bufferToFree)
-			av_free(bufferToFree);
+		av_free(bufferToFree);
 	}
-	else if (decoder->ioBuffer)
+	else
 	{
 		av_free(decoder->ioBuffer);
 	}
@@ -523,10 +487,10 @@ void close(FFmpegDecoder *decoder)
 
 bool seekToFrame(FFmpegDecoder *decoder, unsigned long long frameIndex)
 {
-	if (!decoder || !decoder->seekable)
+	if (!decoder->seekable)
 	{
 #ifdef _DEBUG
-		SoLoud::logStdout("ffmpeg: seek rejected - decoder %s, seekable: %s\n", decoder ? "valid" : "null", decoder && decoder->seekable ? "yes" : "no");
+		SoLoud::logStdout("ffmpeg: seek rejected - not seekable\n");
 #endif
 		return false;
 	}
@@ -651,7 +615,7 @@ bool seekToFrame(FFmpegDecoder *decoder, unsigned long long frameIndex)
 
 unsigned long long readFrames(FFmpegDecoder *decoder, unsigned long long framesToRead, float *buffer)
 {
-	if (!decoder || !buffer || framesToRead == 0)
+	if (framesToRead == 0)
 		return 0;
 
 	unsigned long long framesRead = 0;
@@ -696,9 +660,6 @@ unsigned long long readFrames(FFmpegDecoder *decoder, unsigned long long framesT
 
 result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsigned int *aChannels, float *aSampleRate)
 {
-	if (!aFile || !aData || !aSampleCount || !aChannels || !aSampleRate)
-		return FILE_LOAD_FAILED;
-
 	constexpr bool oneshot = true;
 	FFmpegDecoder *decoder = open(aFile, oneshot);
 	if (!decoder)
@@ -732,24 +693,21 @@ result loadToMemory(File *aFile, float **aData, unsigned int *aSampleCount, unsi
 
 unsigned int getChannels(FFmpegDecoder *decoder)
 {
-	return decoder ? decoder->channels : 0;
+	return decoder->channels;
 }
 
 unsigned int getSampleRate(FFmpegDecoder *decoder)
 {
-	return decoder ? decoder->sampleRate : 0;
+	return decoder->sampleRate;
 }
 
 unsigned long long getTotalFrameCount(FFmpegDecoder *decoder)
 {
-	return decoder ? decoder->totalFrames : 0;
+	return decoder->totalFrames;
 }
 
 unsigned long long getCurrentFrame(FFmpegDecoder *decoder)
 {
-	if (!decoder)
-		return 0;
-
 	// prefer buffered frame position if we have valid timestamps
 	if (decoder->bufferedFramePositionValid)
 	{
@@ -763,8 +721,6 @@ unsigned long long getCurrentFrame(FFmpegDecoder *decoder)
 
 bool isEndOfStream(FFmpegDecoder *decoder)
 {
-	if (!decoder)
-		return true;
 	return decoder->endOfStream && decoder->frameBufferOffset >= decoder->frameBufferValidSamples;
 }
 

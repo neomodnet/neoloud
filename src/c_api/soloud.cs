@@ -1169,7 +1169,7 @@ public class Soloud : SoloudObject
 	[DllImport(DLL, CallingConvention = CallingConvention.Cdecl)]
 	private static extern uint Soloud_createVoiceGroup(IntPtr handle);
 
-	/// <summary>Create a voice group. Returns 0 if unable (out of voice groups / out of memory)</summary>
+	/// <summary>Create a voice group. Returns 0 if unable (out of voice groups)</summary>
 	public uint CreateVoiceGroup()
 	{
 		return Soloud_createVoiceGroup(Handle);

@@ -46,7 +46,7 @@ namespace SoLoud
 
 unsigned int WavInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize)
 {
-	if (aBuffer == nullptr || mParent->mData == nullptr)
+	if (mParent->mData == nullptr)
 		return 0;
 
 	unsigned int dataleft = mParent->mSampleCount - mOffset;
@@ -386,8 +386,7 @@ result Wav::loadffmpeg(MemoryFile *aReader)
 	result res = FFmpeg::loadToMemory(aReader, &data, &sampleCount, &channels, &sampleRate);
 	if (res != SO_NO_ERROR || sampleCount == 0)
 	{
-		if (data)
-			delete[] data;
+		delete[] data;
 		return FILE_LOAD_FAILED;
 	}
 

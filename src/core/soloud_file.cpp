@@ -147,7 +147,7 @@ static FILE *openWithConversion(const char *const aFilename, char *&aFilenameOut
 	if (wideFilenameLen > 0)
 	{
 		std::unique_ptr<wchar_t[]> wideFilename = std::make_unique_for_overwrite<wchar_t[]>(wideFilenameLen);
-		if (wideFilename && MultiByteToWideChar(CP_UTF8, 0, aFilename, -1, wideFilename.get(), wideFilenameLen) != 0)
+		if (MultiByteToWideChar(CP_UTF8, 0, aFilename, -1, wideFilename.get(), wideFilenameLen) != 0)
 		{
 			out = _wfopen(wideFilename.get(), L"rb");
 		}
@@ -403,8 +403,6 @@ result MemoryFile::openMem(const unsigned char *aData, unsigned int aDataLength,
 	{
 		mDataOwned = true;
 		mDataPtr = new unsigned char[aDataLength];
-		if (mDataPtr == nullptr)
-			return OUT_OF_MEMORY;
 		memcpy((void *)mDataPtr, aData, aDataLength);
 		return SO_NO_ERROR;
 	}
@@ -430,8 +428,6 @@ result MemoryFile::openToMem(const char *aFile)
 
 	mLength = df.length();
 	mDataPtr = new unsigned char[mLength];
-	if (mDataPtr == nullptr)
-		return OUT_OF_MEMORY;
 	df.read((unsigned char *)mDataPtr, mLength);
 	mDataOwned = true;
 	return SO_NO_ERROR;
@@ -448,8 +444,6 @@ result MemoryFile::openFileToMem(File *aFile)
 
 	mLength = aFile->length();
 	mDataPtr = new unsigned char[mLength];
-	if (mDataPtr == nullptr)
-		return OUT_OF_MEMORY;
 	aFile->read((unsigned char *)mDataPtr, mLength);
 	mDataOwned = true;
 	return SO_NO_ERROR;

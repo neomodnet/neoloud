@@ -49,8 +49,6 @@ OpenmptInstance::OpenmptInstance(Openmpt *aParent)
 
 unsigned int OpenmptInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize)
 {
-	if (aBuffer == nullptr || mModfile == nullptr)
-		return 0;
 	int s = aSamplesToRead;
 	unsigned int outofs = 0;
 
@@ -111,12 +109,6 @@ result Openmpt::loadFile(File *aFile)
 
 	mDataLen = aFile->length();
 	mData = new char[mDataLen];
-	if (!mData)
-	{
-		mData = nullptr;
-		mDataLen = 0;
-		return OUT_OF_MEMORY;
-	}
 	aFile->read((unsigned char *)mData, mDataLen);
 
 	void *mpf = openmpt_module_create_from_memory((const void *)mData, mDataLen, nullptr, nullptr, nullptr);
@@ -142,12 +134,7 @@ Openmpt::Openmpt()
 Openmpt::~Openmpt()
 {
 	stop();
-	if (mData)
-	{
-		delete[] mData;
-		mData = nullptr;
-	}
-	mDataLen = 0;
+	delete[] mData;
 }
 
 AudioSourceInstance *Openmpt::createInstance()

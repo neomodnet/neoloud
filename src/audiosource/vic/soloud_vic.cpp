@@ -49,8 +49,6 @@ VicInstance::~VicInstance() {}
 unsigned int VicInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
 {
 	unsigned int phaseAdder[4] = {0, 0, 0, 0};
-	if (aBuffer == nullptr)
-		return 0;
 	for (int i = 0; i < 4; i++)
 	{
 		unsigned char reg = m_parent->getRegister(i);

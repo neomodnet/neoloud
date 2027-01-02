@@ -51,11 +51,6 @@ void FlangerFilterInstance::filter(float *aBuffer, unsigned int aSamples, unsign
 		delete[] mBuffer;
 		mBufferLength = (int)std::ceil(mParam[FlangerFilter::DELAY] * aSamplerate);
 		mBuffer = new float[mBufferLength * aChannels];
-		if (mBuffer == nullptr)
-		{
-			mBufferLength = 0;
-			return;
-		}
 		memset(mBuffer, 0, sizeof(float) * mBufferLength * aChannels);
 	}
 

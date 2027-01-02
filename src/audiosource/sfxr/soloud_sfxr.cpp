@@ -45,7 +45,7 @@ SfxrInstance::SfxrInstance(Sfxr *aParent)
 
 unsigned int SfxrInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
 {
-	if (aBuffer == nullptr || !playing_sample)
+	if (!playing_sample)
 		return 0;
 	float *buffer = aBuffer;
 	unsigned int i;
@@ -238,15 +238,12 @@ unsigned int SfxrInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead,
 
 		ssample *= 2.0f * mParams.sound_vol;
 
-		if (buffer != nullptr)
-		{
-			if (ssample > 1.0f)
-				ssample = 1.0f;
-			if (ssample < -1.0f)
-				ssample = -1.0f;
-			*buffer = ssample;
-			buffer++;
-		}
+		if (ssample > 1.0f)
+			ssample = 1.0f;
+		if (ssample < -1.0f)
+			ssample = -1.0f;
+		*buffer = ssample;
+		buffer++;
 	}
 	return aSamplesToRead;
 }

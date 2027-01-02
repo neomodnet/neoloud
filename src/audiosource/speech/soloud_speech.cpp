@@ -53,8 +53,6 @@ static void writesamples(short *aSrc, float *aDst, int aCount)
 
 unsigned int SpeechInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
 {
-	if (aBuffer == nullptr)
-		return 0;
 	mSynth.init(mParent->mBaseFrequency, mParent->mBaseSpeed, mParent->mBaseDeclination, mParent->mBaseWaveform);
 	unsigned int samples_out = 0;
 	if (mSampleCount > mOffset)

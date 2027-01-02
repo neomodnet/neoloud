@@ -54,8 +54,6 @@ TedSidInstance::TedSidInstance(TedSid *aParent)
 unsigned int TedSidInstance::getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int /*aBufferSize*/)
 {
 	unsigned int i;
-	if (aBuffer == nullptr)
-		return 0;
 	for (i = 0; i < aSamplesToRead; i++)
 	{
 		tick();
@@ -136,8 +134,6 @@ TedSid::~TedSid()
 
 result TedSid::loadMem(const unsigned char *aMem, unsigned int aLength, bool aCopy, bool aTakeOwnership)
 {
-	if (!aMem || aLength == 0)
-		return INVALID_PARAMETER;
 	MemoryFile mf;
 	result res = mf.openMem(aMem, aLength, aCopy, aTakeOwnership);
 	if (res != SO_NO_ERROR)
@@ -150,8 +146,6 @@ result TedSid::loadMem(const unsigned char *aMem, unsigned int aLength, bool aCo
 
 result TedSid::load(const char *aFilename)
 {
-	if (!aFilename)
-		return INVALID_PARAMETER;
 	DiskFile df;
 	result res = df.open(aFilename);
 	if (res != SO_NO_ERROR)
