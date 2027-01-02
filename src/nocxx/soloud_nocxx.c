@@ -29,15 +29,10 @@ freely, subject to the following restrictions:
 // It's in C, with the functions under their mangled names, so that it doesn't depend on how a standard library declares them. CMake builds
 // it with hidden visibility: otherwise shared C++ libraries in the same program would use these instead of the real ones, too.
 
-#define _POSIX_C_SOURCE 200112L // for posix_memalign
-
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-#ifdef _WIN32
-#include <malloc.h>
-#endif
 
 // so that these don't clash with the real ones if something else in the program links them statically
 #define WEAK __attribute__((weak))
@@ -58,28 +53,24 @@ static void *allocate(size_t aSize)
 	return data;
 }
 
+// On top of malloc, because the functions for this differ between platforms and some have none. What malloc returned is stored right in
+// front of the aligned memory.
 static void *allocateAligned(size_t aSize, size_t aAlignment)
 {
-	const size_t size = aSize ? aSize : 1;
-	void *data = NULL;
-#ifdef _WIN32
-	data = _aligned_malloc(size, aAlignment);
-#else
-	if (posix_memalign(&data, aAlignment, size) != 0)
-		data = NULL;
-#endif
-	if (!data)
+	const size_t alignment = aAlignment < sizeof(void *) ? sizeof(void *) : aAlignment;
+	const size_t overhead = sizeof(void *) + alignment - 1;
+	if (aSize > SIZE_MAX - overhead)
 		fail("out of memory");
-	return data;
+	void *data = allocate(aSize + overhead);
+	void **aligned = (void **)(((uintptr_t)data + overhead) & ~(uintptr_t)(alignment - 1));
+	aligned[-1] = data;
+	return aligned;
 }
 
 static void freeAligned(void *aData)
 {
-#ifdef _WIN32
-	_aligned_free(aData);
-#else
-	free(aData);
-#endif
+	if (aData)
+		free(((void **)aData)[-1]);
 }
 
 // operator delete and delete[], without and with an alignment
