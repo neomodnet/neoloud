@@ -474,8 +474,9 @@ result WavStreamInstance::rewind()
 
 bool WavStreamInstance::hasEnded()
 {
-	// check if we've reached the sample count (FFmpeg's can be too low, and it knows when the file ends)
-	if (mOffset >= mParent->mSampleCount && mParent->mFiletype != WAVSTREAM_FFMPEG)
+	// check if we've reached the sample count. it can be a too low estimate for these two, but they know when the file ends
+	const bool estimated = mParent->mFiletype == WAVSTREAM_MPG123 || mParent->mFiletype == WAVSTREAM_FFMPEG;
+	if (!estimated && mOffset >= mParent->mSampleCount)
 		return true;
 
 	// the file couldn't be opened (or decoded) again, so there is nothing to wait for
