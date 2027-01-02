@@ -76,7 +76,8 @@ constexpr unsigned int CORRELATION_BLOCK = 8;
 
 // aScore[j] += the correlation of aReference (aOverlap frames) with aWindow from its frame j on, for aCount candidates j. the loops run across
 // candidates for a block of reference frames at a time, which vectorises and keeps each candidate's sum in a register across the block; the
-// frames go in the same order as one at a time, so the sums come out the same
+// frames go in the same order as one at a time, so the sums come out the same.
+// also note that size_t indices are intentional since it helps GCC vectorize (the addition won't overflow)
 void correlate(const float *aWindow, const float *aReference, float *aScore, unsigned int aOverlap, unsigned int aCount)
 {
 	unsigned int i = 0;
@@ -86,10 +87,10 @@ void correlate(const float *aWindow, const float *aReference, float *aScore, uns
 		for (unsigned int k = 0; k < CORRELATION_BLOCK; k++)
 			r[k] = aReference[i + k];
 		const float *w = aWindow + i;
-		for (unsigned int j = 0; j < aCount; j++)
+		for (size_t j = 0; j < aCount; j++)
 		{
 			float s = aScore[j];
-			for (unsigned int k = 0; k < CORRELATION_BLOCK; k++)
+			for (size_t k = 0; k < CORRELATION_BLOCK; k++)
 				s += r[k] * w[j + k];
 			aScore[j] = s;
 		}
@@ -98,7 +99,7 @@ void correlate(const float *aWindow, const float *aReference, float *aScore, uns
 	{
 		const float r = aReference[i];
 		const float *w = aWindow + i;
-		for (unsigned int j = 0; j < aCount; j++)
+		for (size_t j = 0; j < aCount; j++)
 			aScore[j] += r * w[j];
 	}
 }

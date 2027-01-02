@@ -49,7 +49,7 @@ inline void transposeToInterleaved(const float *aStrided, unsigned int aStride, 
 {
 	if (aChannels == 4)
 	{
-		for (unsigned int i = 0; i < aSamples; i++)
+		for (size_t i = 0; i < aSamples; i++)
 		{
 			float *dst = aInterleaved + i * 4;
 			dst[0] = aStrided[i];
@@ -60,7 +60,7 @@ inline void transposeToInterleaved(const float *aStrided, unsigned int aStride, 
 	}
 	else if (aChannels == 2)
 	{
-		for (unsigned int i = 0; i < aSamples; i++)
+		for (size_t i = 0; i < aSamples; i++)
 		{
 			float *dst = aInterleaved + i * 4;
 			dst[0] = aStrided[i];
@@ -71,7 +71,7 @@ inline void transposeToInterleaved(const float *aStrided, unsigned int aStride, 
 	}
 	else
 	{
-		for (unsigned int i = 0; i < aSamples; i++)
+		for (size_t i = 0; i < aSamples; i++)
 		{
 			float *dst = aInterleaved + i * 4;
 			for (unsigned int ch = 0; ch < aChannels; ch++)
@@ -87,7 +87,7 @@ inline void transposeToStrided(const float *aInterleaved, unsigned int aStride, 
 {
 	if (aChannels == 2)
 	{
-		for (unsigned int i = 0; i < aSamples; i++)
+		for (size_t i = 0; i < aSamples; i++)
 		{
 			const float *src = aInterleaved + i * 4;
 			aStrided[i] = src[0];
@@ -96,7 +96,7 @@ inline void transposeToStrided(const float *aInterleaved, unsigned int aStride, 
 	}
 	else if (aChannels == 4)
 	{
-		for (unsigned int i = 0; i < aSamples; i++)
+		for (size_t i = 0; i < aSamples; i++)
 		{
 			const float *src = aInterleaved + i * 4;
 			aStrided[i] = src[0];
@@ -107,7 +107,7 @@ inline void transposeToStrided(const float *aInterleaved, unsigned int aStride, 
 	}
 	else
 	{
-		for (unsigned int i = 0; i < aSamples; i++)
+		for (size_t i = 0; i < aSamples; i++)
 		{
 			const float *src = aInterleaved + i * 4;
 			for (unsigned int ch = 0; ch < aChannels; ch++)
@@ -133,7 +133,7 @@ inline void biquadInterleavedSSE(const BiquadCoeffs &aPreCoeffs, const BiquadCoe
 	__m128 rlbA1 = _mm_set1_ps(aRlbCoeffs.a1);
 	__m128 rlbA2 = _mm_set1_ps(aRlbCoeffs.a2);
 
-	for (unsigned int i = 0; i < aSamples; i++)
+	for (size_t i = 0; i < aSamples; i++)
 	{
 		__m128 x = _mm_load_ps(aData + i * 4);
 
