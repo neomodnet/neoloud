@@ -22,6 +22,7 @@ freely, subject to the following restrictions:
    distribution.
 */
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <stdint.h>
@@ -294,10 +295,12 @@ unsigned int WavStreamInstance::getAudio(float *aBuffer, unsigned int aSamplesTo
 	break;
 	case WAVSTREAM_WAV: {
 		unsigned int i, j, k;
+		// WAV files can have more than MAX_CHANNELS, and all of them are decoded
+		const unsigned int maxBlockSize = std::min<unsigned int>(SAMPLE_GRANULARITY, (unsigned int)(sizeof(tmp) / sizeof(float)) / mWav->channels);
 
-		for (i = 0; i < aSamplesToRead; i += SAMPLE_GRANULARITY)
+		for (i = 0; i < aSamplesToRead; i += maxBlockSize)
 		{
-			unsigned int blockSize = (aSamplesToRead - i) > SAMPLE_GRANULARITY ? SAMPLE_GRANULARITY : aSamplesToRead - i;
+			unsigned int blockSize = (aSamplesToRead - i) > maxBlockSize ? maxBlockSize : aSamplesToRead - i;
 			offset += (unsigned int)drwav_read_pcm_frames_f32(mWav, blockSize, tmp);
 
 			for (j = 0; j < blockSize; j++)

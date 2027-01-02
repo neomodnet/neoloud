@@ -404,6 +404,9 @@ FFmpegDecoder *open(File *aFile, bool oneshot)
 	if (!decoder->frame || !decoder->packet)
 		goto cleanup;
 
+	if (decoder->channelLayout.nb_channels <= 0 || decoder->channelLayout.nb_channels > MAX_CHANNELS)
+		goto cleanup;
+
 	decoder->channels = decoder->channelLayout.nb_channels;
 	decoder->sampleRate = codecpar->sample_rate;
 	decoder->currentFrame = 0;
