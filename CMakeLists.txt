@@ -104,6 +104,11 @@ function(soloud_check_ffmpeg)
     endif()
     # the headers may only be visible through the include directories of the other dependencies (e.g. with homebrew)
     foreach(DEPENDENCY_TARGET ${SOLOUD_SDL3_TARGET} ${SOLOUD_MPG123_TARGET})
+        # try_compile doesn't know aliases, which is what SDL3::SDL3 can be
+        get_target_property(DEPENDENCY_ALIASED_TARGET ${DEPENDENCY_TARGET} ALIASED_TARGET)
+        if(DEPENDENCY_ALIASED_TARGET)
+            set(DEPENDENCY_TARGET ${DEPENDENCY_ALIASED_TARGET})
+        endif()
         get_target_property(DEPENDENCY_IMPORTED ${DEPENDENCY_TARGET} IMPORTED)
         if(DEPENDENCY_IMPORTED) # try_compile rejects targets which are part of the same build
             list(APPEND CMAKE_REQUIRED_LIBRARIES ${DEPENDENCY_TARGET})
