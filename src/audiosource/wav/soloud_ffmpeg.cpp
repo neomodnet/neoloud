@@ -45,6 +45,10 @@ using namespace FFmpegLoader::FFmpegFuncs;
 static const unsigned int IO_BUFFER_SIZE = 65536;
 // how many packets in a row can be unreadable before giving up on the rest of the file
 static const unsigned int MAX_UNREADABLE_PACKETS = 1000;
+// how far before the target of a seek to start decoding, because decoders need some packets before their output is right
+static const unsigned int SEEK_WARMUP_MS = 100;
+// how much further back to go if that wasn't enough
+static const unsigned int SEEK_WARMUP_GROWTH = 4;
 
 namespace
 {
@@ -70,8 +74,9 @@ struct FFmpegDecoder
 	unsigned int channels;
 	unsigned int sampleRate;
 	unsigned long long totalFrames;
-	unsigned long long currentFrame;
-	unsigned int encoderDelaySamples;
+	long long currentFrame; // of the next one to read, only negative while seeking
+	int64_t startPts;       // timestamp of frame 0
+	int64_t firstPacketPts; // can be before that, the decoder needs these packets but there is no output for them
 	AVChannelLayout channelLayout;
 
 	// frame buffering for partial reads
@@ -79,12 +84,6 @@ struct FFmpegDecoder
 	unsigned int frameBufferSize;
 	unsigned int frameBufferOffset;
 	unsigned int frameBufferValidSamples;
-
-	// pts-based position tracking
-	long long lastFramePts;
-	bool validPts;
-	unsigned long long bufferedFramePosition;
-	bool bufferedFramePositionValid;
 
 	bool endOfStream;
 	bool seekable;
@@ -148,29 +147,9 @@ static int64_t ffmpeg_seek_func(void *opaque, int64_t offset, int whence)
 	return ctx->pos;
 }
 
-static unsigned long long ptsToFrames(FFmpegDecoder *decoder, int64_t pts)
+// reads and sends a packet, returns false if there are no more
+static bool sendNextPacket(FFmpegDecoder *decoder)
 {
-	if (pts == AV_NOPTS_VALUE)
-		return decoder->currentFrame;
-
-	AVStream *stream = decoder->formatContext->streams[decoder->audioStreamIndex];
-
-	// convert pts from stream time_base to seconds, then to sample frames
-	double timeSeconds = (double)pts * stream->time_base.num / stream->time_base.den;
-	unsigned long long framePosition = (unsigned long long)(timeSeconds * decoder->sampleRate);
-
-	// subtract encoder delay to match our adjusted frame counting
-	if (framePosition >= decoder->encoderDelaySamples)
-		framePosition -= decoder->encoderDelaySamples;
-
-	return framePosition;
-}
-
-static bool decodeNextFrame(FFmpegDecoder *decoder)
-{
-	if (decoder->endOfStream)
-		return false;
-
 	unsigned int unreadablePackets = 0;
 	while (true)
 	{
@@ -181,50 +160,48 @@ static bool decodeNextFrame(FFmpegDecoder *decoder)
 			continue;
 
 		if (!decoder->succeeded(ret))
-		{
-			// flush decoder at end of stream
-			avcodec_send_packet(decoder->codecContext, nullptr);
-			if (decoder->succeeded(avcodec_receive_frame(decoder->codecContext, decoder->frame)))
-			{
-				// store frame pts if available
-				if (decoder->frame->pts != AV_NOPTS_VALUE)
-				{
-					decoder->lastFramePts = decoder->frame->pts;
-					decoder->validPts = true;
-				}
-
-				return decoder->frame->nb_samples > 0;
-			}
-			decoder->endOfStream = true;
 			return false;
-		}
 		unreadablePackets = 0;
 
-		if (decoder->packet->stream_index != decoder->audioStreamIndex)
+		if (decoder->firstPacketPts == AV_NOPTS_VALUE && decoder->packet->stream_index == decoder->audioStreamIndex)
+			decoder->firstPacketPts = decoder->packet->pts;
+
+		const bool sent =
+		    decoder->packet->stream_index == decoder->audioStreamIndex && decoder->succeeded(avcodec_send_packet(decoder->codecContext, decoder->packet));
+		av_packet_unref(decoder->packet);
+		if (sent)
+			return true;
+	}
+}
+
+static bool decodeNextFrame(FFmpegDecoder *decoder)
+{
+	if (decoder->endOfStream)
+		return false;
+
+	bool flushing = false;
+	while (true)
+	{
+		// a packet can contain several frames, and the decoder doesn't take the next one before all of them are received
+		if (decoder->succeeded(avcodec_receive_frame(decoder->codecContext, decoder->frame)))
 		{
-			av_packet_unref(decoder->packet);
+			if (decoder->frame->nb_samples > 0)
+				return true;
+			av_frame_unref(decoder->frame);
 			continue;
 		}
 
-		if (decoder->succeeded(avcodec_send_packet(decoder->codecContext, decoder->packet)))
+		if (flushing)
 		{
-			av_packet_unref(decoder->packet);
-
-			if (decoder->succeeded(avcodec_receive_frame(decoder->codecContext, decoder->frame)))
-			{
-				// store frame pts if available
-				if (decoder->frame->pts != AV_NOPTS_VALUE)
-				{
-					decoder->lastFramePts = decoder->frame->pts;
-					decoder->validPts = true;
-				}
-
-				return decoder->frame->nb_samples > 0;
-			}
+			decoder->endOfStream = true;
+			return false;
 		}
-		else
+
+		if (!sendNextPacket(decoder))
 		{
-			av_packet_unref(decoder->packet);
+			// get what is left in the decoder
+			avcodec_send_packet(decoder->codecContext, nullptr);
+			flushing = true;
 		}
 	}
 }
@@ -253,17 +230,6 @@ static void convertFrameToBuffer(FFmpegDecoder *decoder)
 		delete[] decoder->frameBuffer;
 		decoder->frameBuffer = frameBuffer;
 		decoder->frameBufferSize = requiredSize;
-	}
-
-	// update position tracking when we start consuming a new frame
-	if (decoder->validPts && decoder->lastFramePts != AV_NOPTS_VALUE)
-	{
-		decoder->bufferedFramePosition = ptsToFrames(decoder, decoder->lastFramePts);
-		decoder->bufferedFramePositionValid = true;
-
-		// sync manual tracking if it's invalid (after seek)
-		if (decoder->currentFrame == 0 && decoder->bufferedFramePosition > 0)
-			decoder->currentFrame = decoder->bufferedFramePosition;
 	}
 
 	if (decoder->codecContext->sample_fmt == AV_SAMPLE_FMT_FLTP)
@@ -318,6 +284,7 @@ FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot)
 		return nullptr;
 	}
 	decoder->outOfMemory = &aOutOfMemory;
+	decoder->firstPacketPts = AV_NOPTS_VALUE;
 
 	AVStream *stream = nullptr;
 	AVCodecParameters *codecpar = nullptr;
@@ -462,7 +429,6 @@ FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot)
 		double startTimeSeconds = (double)stream->start_time * stream->time_base.num / stream->time_base.den;
 		encoderDelaySamples = (unsigned int)floor(startTimeSeconds * decoder->sampleRate);
 	}
-	decoder->encoderDelaySamples = encoderDelaySamples;
 
 	// calculate total frames - subtract encoder delay for BASS-like behavior
 	if (stream->duration > 0 && stream->time_base.den > 0)
@@ -480,20 +446,15 @@ FFmpegDecoder *open(File *aFile, bool &aOutOfMemory, bool oneshot)
 	decoder->frameBufferOffset = 0;
 	decoder->frameBufferValidSamples = 0;
 
-	// initialize pts tracking
-	decoder->lastFramePts = AV_NOPTS_VALUE;
-	decoder->validPts = false;
-	decoder->bufferedFramePosition = 0;
-	decoder->bufferedFramePositionValid = false;
-
-	// establish proper starting position accounting for encoder delay
-	if (!seekToFrame(decoder, 0))
-	{
-#ifdef _DEBUG
-		SoLoud::logStdout("ffmpeg: failed to establish initial position\n");
-#endif
+	// positions are relative to the first frame that can be decoded, which isn't always at the start time of the container
+	if (!decodeNextFrame(decoder))
 		goto cleanup;
-	}
+	if (decoder->frame->pts != AV_NOPTS_VALUE)
+		decoder->startPts = decoder->frame->pts;
+	else if (stream->start_time != AV_NOPTS_VALUE)
+		decoder->startPts = stream->start_time;
+	convertFrameToBuffer(decoder);
+	av_frame_unref(decoder->frame);
 
 	if (aOutOfMemory)
 		goto cleanup;
@@ -554,102 +515,80 @@ bool seekToFrame(FFmpegDecoder *decoder, unsigned long long frameIndex)
 	}
 
 	AVStream *stream = decoder->formatContext->streams[decoder->audioStreamIndex];
-	unsigned long long adjustedFrameIndex = frameIndex + decoder->encoderDelaySamples;
-	long long targetTimestamp = av_rescale_q((int64_t)adjustedFrameIndex, {1, (int)decoder->sampleRate}, stream->time_base);
+	const AVRational frameTime = {1, (int)decoder->sampleRate};
+	unsigned long long warmup =
+	    std::max<unsigned long long>((unsigned long long)decoder->sampleRate * SEEK_WARMUP_MS / 1000, std::max(stream->codecpar->seek_preroll, 0));
+
+	while (true)
+	{
+		int64_t timestamp = decoder->startPts + av_rescale_q((int64_t)frameIndex - (int64_t)warmup, frameTime, stream->time_base);
+		const int64_t firstTimestamp = decoder->firstPacketPts != AV_NOPTS_VALUE ? decoder->firstPacketPts : decoder->startPts;
+		const bool fromStart = timestamp <= firstTimestamp;
+		if (fromStart)
+			timestamp = firstTimestamp;
 
 #ifdef _DEBUG
-	SoLoud::logStdout("ffmpeg: seeking from frame=%llu (%.3fs) to frame %llu (%.3fs), adjusted=%llu, timestamp=%lld\n", currentPos,
-	                  (double)currentPos / decoder->sampleRate, frameIndex, (double)frameIndex / decoder->sampleRate, adjustedFrameIndex, targetTimestamp);
+		SoLoud::logStdout("ffmpeg: seeking from frame=%llu (%.3fs) to frame %llu (%.3fs), warmup=%llu, timestamp=%lld\n", currentPos,
+		                  (double)currentPos / decoder->sampleRate, frameIndex, (double)frameIndex / decoder->sampleRate, warmup, (long long)timestamp);
 #endif
 
-	// seek to keyframe at or before target
-	int ret = avformat_seek_file(decoder->formatContext, decoder->audioStreamIndex, INT64_MIN, targetTimestamp, targetTimestamp, AVSEEK_FLAG_BACKWARD);
-	if (ret < 0)
-	{
-#ifdef _DEBUG
-		SoLoud::logStdout("ffmpeg: seek failed with error %d\n", ret);
-#endif
-		return false;
-	}
-
-	// reset decoder state
-	avcodec_flush_buffers(decoder->codecContext);
-
-	// flush resampler buffers
-	if (decoder->swrContext)
-	{
-		long long delay = swr_get_delay(decoder->swrContext, decoder->sampleRate);
-		if (delay > 0)
+		// seek to keyframe at or before that
+		int ret = avformat_seek_file(decoder->formatContext, decoder->audioStreamIndex, INT64_MIN, timestamp, timestamp, AVSEEK_FLAG_BACKWARD);
+		if (ret < 0)
 		{
 #ifdef _DEBUG
-			SoLoud::logStdout("ffmpeg: flushing %lld samples from resampler\n", delay);
+			SoLoud::logStdout("ffmpeg: seek failed with error %d\n", ret);
 #endif
-			swr_drop_output(decoder->swrContext, (int)delay);
+			return false;
 		}
-	}
 
-	// invalidate frame buffer
-	decoder->frameBufferOffset = 0;
-	decoder->frameBufferValidSamples = 0;
-	decoder->endOfStream = false;
+		// reset decoder state
+		avcodec_flush_buffers(decoder->codecContext);
 
-	// reset position tracking
-	decoder->currentFrame = 0;
-	decoder->lastFramePts = AV_NOPTS_VALUE;
-	decoder->validPts = false;
-	decoder->bufferedFramePosition = 0;
-	decoder->bufferedFramePositionValid = false;
-
-	// decode first frame to establish where we actually landed
-	if (!decodeNextFrame(decoder))
-	{
+		// flush resampler buffers
+		if (decoder->swrContext)
+		{
+			long long delay = swr_get_delay(decoder->swrContext, decoder->sampleRate);
+			if (delay > 0)
+			{
 #ifdef _DEBUG
-		SoLoud::logStdout("ffmpeg: failed to decode frame after seek\n");
+				SoLoud::logStdout("ffmpeg: flushing %lld samples from resampler\n", delay);
 #endif
-		return false;
+				swr_drop_output(decoder->swrContext, (int)delay);
+			}
+		}
+
+		// invalidate frame buffer
+		decoder->frameBufferOffset = 0;
+		decoder->frameBufferValidSamples = 0;
+		decoder->endOfStream = false;
+		decoder->currentFrame = 0;
+
+		// decode first frame to establish where we actually landed
+		const bool decoded = decodeNextFrame(decoder);
+		const bool positionKnown = decoded && decoder->frame->pts != AV_NOPTS_VALUE;
+		if (positionKnown)
+			decoder->currentFrame = av_rescale_q(decoder->frame->pts - decoder->startPts, stream->time_base, frameTime);
+
+#ifdef _DEBUG
+		SoLoud::logStdout("ffmpeg: landed at frame %lld (decoded %d, position known %d), target is frame %llu\n", decoder->currentFrame, decoded, positionKnown,
+		                  frameIndex);
+#endif
+
+		if (decoded && (fromStart || (positionKnown && decoder->currentFrame <= (long long)frameIndex)))
+			break;
+
+		av_frame_unref(decoder->frame);
+		if (fromStart)
+			return false;
+		warmup *= SEEK_WARMUP_GROWTH;
 	}
 	convertFrameToBuffer(decoder); // frame is now in buffer, ready to be consumed
 	av_frame_unref(decoder->frame);
 
-	unsigned long long keyframePos = getCurrentFrame(decoder);
-
-#ifdef _DEBUG
-	SoLoud::logStdout("ffmpeg: landed at keyframe %llu (%.3fs), target is frame %llu (%.3fs)\n", keyframePos, (double)keyframePos / decoder->sampleRate, frameIndex,
-	                  (double)frameIndex / decoder->sampleRate);
-#endif
-
-	// if we need to advance further, read forward (discarding audio)
-	if (keyframePos < frameIndex)
-	{
-		unsigned long long framesToSkip = frameIndex - keyframePos;
-
-#ifdef _DEBUG
-		SoLoud::logStdout("ffmpeg: skipping forward %llu frames to reach target\n", framesToSkip);
-#endif
-
-		unsigned long long framesRead = readFrames(decoder, framesToSkip, nullptr);
-
-		if (framesRead != framesToSkip)
-		{
-#ifdef _DEBUG
-			SoLoud::logStdout("ffmpeg: skip-forward incomplete - skipped %llu/%llu frames\n", framesRead, framesToSkip);
-#endif
-		}
-	}
-	else if (keyframePos == frameIndex)
-	{
-		// exactly where we want to be, frame is ready in buffer
-#ifdef _DEBUG
-		SoLoud::logStdout("ffmpeg: landed exactly on target frame\n");
-#endif
-	}
-	else
-	{
-		// this shouldn't happen with AVSEEK_FLAG_BACKWARD
-#ifdef _DEBUG
-		SoLoud::logStdout("ffmpeg: warning - landed past target by %llu frames\n", keyframePos - frameIndex);
-#endif
-	}
+	// read forward to the target (discarding audio)
+	if (decoder->currentFrame < (long long)frameIndex)
+		readFrames(decoder, (unsigned long long)((long long)frameIndex - decoder->currentFrame), nullptr);
 
 #ifdef _DEBUG
 	SoLoud::logStdout("ffmpeg: seek completed - target frame %llu (%.3fs), actual frame %llu (%.3fs)\n", frameIndex, (double)frameIndex / decoder->sampleRate,
@@ -687,7 +626,7 @@ unsigned long long readFrames(FFmpegDecoder *decoder, unsigned long long framesT
 
 				decoder->frameBufferOffset += (unsigned int)toCopy;
 				framesRead += toCopy;
-				decoder->currentFrame += toCopy;
+				decoder->currentFrame += (long long)toCopy;
 			}
 		}
 		else
@@ -769,15 +708,7 @@ unsigned long long getTotalFrameCount(FFmpegDecoder *decoder)
 
 unsigned long long getCurrentFrame(FFmpegDecoder *decoder)
 {
-	// prefer buffered frame position if we have valid timestamps
-	if (decoder->bufferedFramePositionValid)
-	{
-		// return position of buffered frame + how much we've consumed from it
-		return decoder->bufferedFramePosition + decoder->frameBufferOffset;
-	}
-
-	// fallback to manual tracking
-	return decoder->currentFrame;
+	return decoder->currentFrame > 0 ? (unsigned long long)decoder->currentFrame : 0;
 }
 
 bool isEndOfStream(FFmpegDecoder *decoder)
