@@ -25,6 +25,7 @@ distribution.
 #include "soloud_config.h"
 #include "soloud_internal.h"
 #include "soloud.h"
+#include "soloud_thread.h"
 
 #include "soloud_miniaudio_internal.h"
 
@@ -68,7 +69,7 @@ struct MiniaudioData
 	ma_log log{};
 	ma_device_info currentDeviceInfo{};
 
-	std::mutex deviceMutex; // protects device operations during shutdown
+	Thread::Mutex deviceMutex; // protects device operations during shutdown
 
 	// parent instance
 	Soloud *soloudInstance{nullptr};
@@ -405,7 +406,7 @@ void soloud_miniaudio_deinit(Soloud *aSoloud)
 
 		// stop and uninitialize device
 		{
-			std::lock_guard<std::mutex> lock(data->deviceMutex);
+			std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 			if (data->deviceInitialized)
 			{
 				ma_device_stop(&data->device);
@@ -436,7 +437,7 @@ result soloud_miniaudio_pause(Soloud *aSoloud)
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
 	if (data && data->deviceInitialized)
 	{
-		std::lock_guard<std::mutex> lock(data->deviceMutex);
+		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		if (data->deviceInitialized)
 		{
 			if (ma_device_stop(&data->device) != MA_SUCCESS)
@@ -452,7 +453,7 @@ result soloud_miniaudio_resume(Soloud *aSoloud)
 	auto *data = static_cast<MiniaudioData *>(aSoloud->mBackendData);
 	if (data && data->deviceInitialized)
 	{
-		std::lock_guard<std::mutex> lock(data->deviceMutex);
+		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		if (data->deviceInitialized)
 		{
 			if (ma_device_start(&data->device) != MA_SUCCESS)
@@ -470,7 +471,7 @@ bool miniaudio_is_device_lost(Soloud *aSoloud)
 		return false;
 
 	// the device only stops on its own when the backend lost it (unplugged, disabled, or errored out); miniaudio restarts it by itself if it comes back
-	std::lock_guard<std::mutex> lock(data->deviceMutex);
+	std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 	return data->deviceInitialized && !data->paused && SL_MA_DEVICE_STOPPED(data->device);
 }
 
@@ -726,7 +727,7 @@ result miniaudio_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 
 	// lock device mutex
 	// miniaudio will internally block until the data callback is done, we don't have to lock the soloud internal audio mutex
-	std::lock_guard<std::mutex> deviceLock(data->deviceMutex);
+	std::lock_guard<Thread::Mutex> deviceLock(data->deviceMutex);
 
 	// no identifier means the default device (in shared mode, which is what parse_share_mode_from_identifier returns for it)
 	const bool targetIsDefault = (!deviceIdentifier || strlen(deviceIdentifier) == 0);
@@ -874,7 +875,7 @@ result miniaudio_enumerate_devices(Soloud *aSoloud)
 		if (!data || !data->contextInitialized)
 			return INVALID_PARAMETER;
 
-		std::lock_guard<std::mutex> lock(data->deviceMutex);
+		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		return enumerate_context_devices(&data->context, data->currentBackend, aSoloud);
 	}
 

@@ -88,6 +88,7 @@ typedef void(*OBJHANDLE);
 
 #include "soloud_ffmpeg.h"
 #include "soloud_ffmpeg_load.h"
+#include "soloud_thread.h"
 
 #ifdef _MSC_VER
 #ifndef strncasecmp
@@ -117,13 +118,13 @@ OBJHANDLE s_libavformat{nullptr};
 
 struct LoaderState
 {
-	std::mutex mutex; // protects everything up to loadFailed, the library handles, and (while not loaded) the function pointers
+	Thread::Mutex mutex; // protects everything up to loadFailed, the library handles, and (while not loaded) the function pointers
 	unsigned int refs{0};
 	bool loaded{false};
 	bool loadFailed{false}; // so that it's not attempted (and logged) again for each file
 
 	// The log callback must be thread-safe, according to the ffmpeg docs
-	std::mutex logMutex;
+	Thread::Mutex logMutex;
 	int logPrintPrefix{0}; // this makes no sense but is required
 };
 
@@ -179,7 +180,7 @@ void ff_log_callback(void *avcl, int level, const char *fmt, va_list vl)
 
 	std::array<char, 1024> log_line;
 	LoaderState &s = state();
-	std::lock_guard<std::mutex> lk(s.logMutex);
+	std::lock_guard<Thread::Mutex> lk(s.logMutex);
 
 	int written = av_log_format_line2(avcl, level, fmt, vl, log_line.data(), static_cast<int>(log_line.size()), &s.logPrintPrefix);
 	if (written <= 0)
@@ -383,7 +384,7 @@ using namespace FFmpegLoader;
 LibraryRef::LibraryRef()
 {
 	LoaderState &s = state();
-	std::lock_guard<std::mutex> lk(s.mutex);
+	std::lock_guard<Thread::Mutex> lk(s.mutex);
 
 	s.refs++;
 }
@@ -393,7 +394,7 @@ std::unique_ptr<LibraryRef> LibraryRef::acquire()
 	auto ref = std::make_unique<LibraryRef>();
 
 	LoaderState &s = state();
-	std::lock_guard<std::mutex> lk(s.mutex);
+	std::lock_guard<Thread::Mutex> lk(s.mutex);
 
 	if (!s.loaded)
 	{
@@ -416,7 +417,7 @@ std::unique_ptr<LibraryRef> LibraryRef::acquire()
 LibraryRef::~LibraryRef()
 {
 	LoaderState &s = state();
-	std::lock_guard<std::mutex> lk(s.mutex);
+	std::lock_guard<Thread::Mutex> lk(s.mutex);
 
 	if (--s.refs == 0 && s.loaded)
 	{

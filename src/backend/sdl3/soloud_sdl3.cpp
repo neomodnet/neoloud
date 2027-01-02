@@ -45,6 +45,7 @@ result sdl3_enumerate_devices(SoLoud::Soloud * /*aSoloud*/)
 #else
 
 #include "soloud_ll_mixing.h"
+#include "soloud_thread.h"
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_hints.h>
@@ -98,7 +99,7 @@ struct SDL3Data
 	bool hasCurrentDeviceInfo{false};
 
 	// for init/shutdown
-	std::mutex deviceMutex;
+	Thread::Mutex deviceMutex;
 
 	// mix buffer to avoid allocation in audio callback
 #if SDL_VERSION_ATLEAST(3, 3, 0)
@@ -210,7 +211,7 @@ void soloud_sdl3_deinit(SoLoud::Soloud *aSoloud)
 		data->deviceValid.store(false);
 
 		{
-			std::lock_guard<std::mutex> lock(data->deviceMutex);
+			std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 
 			if (data->streamInitialized && data->audioStream)
 			{
@@ -243,7 +244,7 @@ result soloud_sdl3_pause(SoLoud::Soloud *aSoloud)
 	auto *data = static_cast<SDL3Data *>(aSoloud->mBackendData);
 	if (data && data->deviceInitialized)
 	{
-		std::lock_guard<std::mutex> lock(data->deviceMutex);
+		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		if (data->deviceInitialized && data->deviceID)
 		{
 			if (!SDL_PauseAudioDevice(data->deviceID))
@@ -263,7 +264,7 @@ result soloud_sdl3_resume(SoLoud::Soloud *aSoloud)
 	auto *data = static_cast<SDL3Data *>(aSoloud->mBackendData);
 	if (data && data->deviceInitialized)
 	{
-		std::lock_guard<std::mutex> lock(data->deviceMutex);
+		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		if (data->deviceInitialized && data->deviceID)
 		{
 			if (!SDL_ResumeAudioDevice(data->deviceID))
@@ -622,7 +623,7 @@ result sdl3_set_device(Soloud *aSoloud, const char *deviceIdentifier)
 
 	// lock device mutex
 	// sdl3 will internally block until the data callback is done, we don't have to lock the soloud internal audio mutex
-	std::lock_guard<std::mutex> deviceLock(data->deviceMutex);
+	std::lock_guard<Thread::Mutex> deviceLock(data->deviceMutex);
 
 	// store current configuration for comparison
 	unsigned int oldSampleRate = data->deviceSpec.freq;
@@ -705,7 +706,7 @@ result sdl3_enumerate_devices(Soloud *aSoloud)
 		if (!data)
 			return INVALID_PARAMETER;
 
-		std::lock_guard<std::mutex> lock(data->deviceMutex);
+		std::lock_guard<Thread::Mutex> lock(data->deviceMutex);
 		return fill_device_list(aSoloud);
 	}
 

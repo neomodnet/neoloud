@@ -41,6 +41,24 @@ void destroyMutex(void *aHandle);
 void lockMutex(void *aHandle);
 void unlockMutex(void *aHandle);
 
+// For std::lock_guard. (std::mutex needs the C++ runtime library with some standard libraries, see src/nocxx)
+class Mutex
+{
+public:
+	Mutex()
+	    : mHandle(createMutex())
+	{
+	}
+	~Mutex() { destroyMutex(mHandle); }
+	Mutex(const Mutex &) = delete;
+	Mutex &operator=(const Mutex &) = delete;
+	void lock() { lockMutex(mHandle); }
+	void unlock() { unlockMutex(mHandle); }
+
+private:
+	void *mHandle;
+};
+
 ThreadHandle createThread(threadFunction aThreadFunction, void *aParameter);
 
 void sleep(int aMSec);

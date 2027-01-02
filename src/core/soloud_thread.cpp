@@ -24,27 +24,29 @@ freely, subject to the following restrictions:
 
 #include "soloud_thread.h"
 
-#include <chrono>
-#include <thread>
+#ifdef _WIN32 // not pthreads for MinGW either, because not all of its variants come with them
+#define WIN32_LEAN_AND_MEAN
+#include <process.h>
+#include <windows.h>
+#else
+#include <errno.h>
+#include <pthread.h>
+#include <time.h>
+#endif
 
 #ifdef __EMSCRIPTEN__
 #include <atomic>
-#else
-#include <mutex>
 #endif
+
+// std::mutex, std::thread and std::chrono's clocks need the C++ runtime library (see src/nocxx)
 
 namespace SoLoud::Thread
 {
 
-struct ThreadHandleData
-{
-	std::thread thread;
-};
-
 #ifdef __EMSCRIPTEN__
 
-// Emscripten's AudioWorklet threads are not pthreads, so std::mutex
-// (backed by pthread_mutex_t) does not synchronize with them.
+// Emscripten's AudioWorklet threads are not pthreads, so
+// pthread_mutex_t does not synchronize with them.
 // Use an atomic spinlock instead, which compiles to WASM atomic
 // instructions that work across all thread types.
 
@@ -81,33 +83,79 @@ void unlockMutex(void *aHandle)
 	}
 }
 
-#else
+#elif defined(_WIN32)
+
+// not an SRWLOCK, which needs at least Windows Vista
 
 void *createMutex()
 {
-	return new std::mutex();
+	auto *mutex = new CRITICAL_SECTION;
+	InitializeCriticalSection(mutex);
+	return mutex;
 }
 
 void destroyMutex(void *aHandle)
 {
-	delete static_cast<std::mutex *>(aHandle);
+	auto *mutex = static_cast<CRITICAL_SECTION *>(aHandle);
+	if (mutex)
+	{
+		DeleteCriticalSection(mutex);
+		delete mutex;
+	}
 }
 
 void lockMutex(void *aHandle)
 {
-	auto *mutex = static_cast<std::mutex *>(aHandle);
+	auto *mutex = static_cast<CRITICAL_SECTION *>(aHandle);
 	if (mutex)
 	{
-		mutex->lock();
+		EnterCriticalSection(mutex);
 	}
 }
 
 void unlockMutex(void *aHandle)
 {
-	auto *mutex = static_cast<std::mutex *>(aHandle);
+	auto *mutex = static_cast<CRITICAL_SECTION *>(aHandle);
 	if (mutex)
 	{
-		mutex->unlock();
+		LeaveCriticalSection(mutex);
+	}
+}
+
+#else
+
+void *createMutex()
+{
+	auto *mutex = new pthread_mutex_t;
+	pthread_mutex_init(mutex, nullptr);
+	return mutex;
+}
+
+void destroyMutex(void *aHandle)
+{
+	auto *mutex = static_cast<pthread_mutex_t *>(aHandle);
+	if (mutex)
+	{
+		pthread_mutex_destroy(mutex);
+		delete mutex;
+	}
+}
+
+void lockMutex(void *aHandle)
+{
+	auto *mutex = static_cast<pthread_mutex_t *>(aHandle);
+	if (mutex)
+	{
+		pthread_mutex_lock(mutex);
+	}
+}
+
+void unlockMutex(void *aHandle)
+{
+	auto *mutex = static_cast<pthread_mutex_t *>(aHandle);
+	if (mutex)
+	{
+		pthread_mutex_unlock(mutex);
 	}
 }
 
@@ -119,10 +167,75 @@ struct soloud_thread_data
 	void *mParam;
 };
 
-static void threadfunc(soloud_thread_data *d)
+#ifdef _WIN32
+
+struct ThreadHandleData
 {
+	HANDLE thread;
+};
+
+static unsigned int __stdcall threadfunc(void *aData)
+{
+	auto *d = static_cast<soloud_thread_data *>(aData);
 	d->mFunc(d->mParam);
 	delete d;
+	return 0;
+}
+
+ThreadHandle createThread(threadFunction aThreadFunction, void *aParameter)
+{
+	soloud_thread_data *d = new soloud_thread_data;
+	d->mFunc = aThreadFunction;
+	d->mParam = aParameter;
+
+	auto thread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, threadfunc, d, 0, nullptr));
+	if (!thread)
+	{
+		delete d;
+		return nullptr;
+	}
+	return new ThreadHandleData{thread};
+}
+
+void sleep(int aMSec)
+{
+	Sleep(aMSec);
+}
+
+void wait(ThreadHandle aThreadHandle)
+{
+	if (aThreadHandle && aThreadHandle->thread)
+	{
+		WaitForSingleObject(aThreadHandle->thread, INFINITE);
+		CloseHandle(aThreadHandle->thread);
+		aThreadHandle->thread = nullptr;
+	}
+}
+
+int getTimeMillis()
+{
+	LARGE_INTEGER frequency, now;
+	QueryPerformanceFrequency(&frequency);
+	QueryPerformanceCounter(&now);
+	const long long seconds = now.QuadPart / frequency.QuadPart;
+	const long long remainder = now.QuadPart % frequency.QuadPart;
+	return static_cast<int>(seconds * 1000 + remainder * 1000 / frequency.QuadPart);
+}
+
+#else
+
+struct ThreadHandleData
+{
+	pthread_t thread;
+	bool joinable;
+};
+
+static void *threadfunc(void *aData)
+{
+	auto *d = static_cast<soloud_thread_data *>(aData);
+	d->mFunc(d->mParam);
+	delete d;
+	return nullptr;
 }
 
 ThreadHandle createThread(threadFunction aThreadFunction, void *aParameter)
@@ -132,34 +245,48 @@ ThreadHandle createThread(threadFunction aThreadFunction, void *aParameter)
 	d->mParam = aParameter;
 
 	ThreadHandleData *threadHandle = new ThreadHandleData;
-	threadHandle->thread = std::thread(threadfunc, d);
+	if (pthread_create(&threadHandle->thread, nullptr, threadfunc, d) != 0)
+	{
+		delete threadHandle;
+		delete d;
+		return nullptr;
+	}
+	threadHandle->joinable = true;
 	return threadHandle;
 }
 
 void sleep(int aMSec)
 {
-	std::this_thread::sleep_for(std::chrono::milliseconds(aMSec));
+	timespec remaining{};
+	remaining.tv_sec = aMSec / 1000;
+	remaining.tv_nsec = (aMSec % 1000) * 1000000L;
+	// continue if a signal interrupts it
+	while (nanosleep(&remaining, &remaining) != 0 && errno == EINTR)
+	{
+	}
 }
 
 void wait(ThreadHandle aThreadHandle)
 {
-	if (aThreadHandle->thread.joinable())
+	if (aThreadHandle && aThreadHandle->joinable)
 	{
-		aThreadHandle->thread.join();
+		pthread_join(aThreadHandle->thread, nullptr);
+		aThreadHandle->joinable = false;
 	}
-}
-
-void release(ThreadHandle aThreadHandle)
-{
-	delete aThreadHandle;
 }
 
 int getTimeMillis()
 {
-	auto now = std::chrono::steady_clock::now();
-	auto duration = now.time_since_epoch();
-	auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
-	return static_cast<int>(millis);
+	timespec now{};
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return static_cast<int>(static_cast<long long>(now.tv_sec) * 1000 + now.tv_nsec / 1000000);
+}
+
+#endif
+
+void release(ThreadHandle aThreadHandle)
+{
+	delete aThreadHandle;
 }
 
 static void poolWorker(void *aParam)
