@@ -217,7 +217,7 @@ void checkLibraryUnity()
 	constexpr unsigned int CHANNELS = 2;
 	constexpr unsigned int FRAMES = RATE * 2;
 	signalsmith::stretch::SignalsmithStretch<float, std::mt19937> stretch(1);
-	stretch.configure(CHANNELS, (int)(RATE * SoLoud::TimeStretcher::BLOCK_SECONDS), (int)(RATE * SoLoud::TimeStretcher::INTERVAL_SECONDS), true);
+	CHECK(stretch.configure(CHANNELS, (int)(RATE * SoLoud::TimeStretcher::BLOCK_SECONDS), (int)(RATE * SoLoud::TimeStretcher::INTERVAL_SECONDS), true));
 
 	std::vector<float> input(CHANNELS * FRAMES);
 	std::vector<float> output(CHANNELS * FRAMES, 0.0f);

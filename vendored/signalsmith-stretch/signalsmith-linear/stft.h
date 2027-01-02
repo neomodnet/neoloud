@@ -1,6 +1,9 @@
 #ifndef SIGNALSMITH_AUDIO_LINEAR_STFT_H
 #define SIGNALSMITH_AUDIO_LINEAR_STFT_H
 
+// Modified for SoLoud: uses SoLoud::Vector instead of std::vector, because that ends the program when it runs out of memory and exceptions are
+// disabled. configure() returns false if that happens, and the object can't be used then.
+
 #include "./fft.h"
 
 namespace signalsmith { namespace linear {
@@ -24,27 +27,27 @@ struct DynamicSTFT {
 	static constexpr WindowShape acg = WindowShape::acg;
 	static constexpr WindowShape kaiser = WindowShape::kaiser;
 
-	void configure(size_t inChannels, size_t outChannels, size_t blockSamples, size_t extraInputHistory=0, size_t intervalSamples=0, Sample asymmetry=0) {
+	[[nodiscard]] bool configure(size_t inChannels, size_t outChannels, size_t blockSamples, size_t extraInputHistory=0, size_t intervalSamples=0, Sample asymmetry=0) {
 		_analysisChannels = inChannels;
 		_synthesisChannels = outChannels;
 		_blockSamples = blockSamples;
 		_fftSamples = fft.fastSizeAbove((blockSamples + 1)/2)*2;
-		fft.resize(_fftSamples);
+		if (!fft.resize(_fftSamples)) return false;
 		_fftBins = _fftSamples/2 + (spectrumType == STFT_SPECTRUM_UNPACKED);
 		
 		_inputLengthSamples = _blockSamples + extraInputHistory;
-		input.buffer.resize(_inputLengthSamples*_analysisChannels);
+		if (!input.buffer.resize(_inputLengthSamples*_analysisChannels)) return false;
 
-		output.buffer.resize(_blockSamples*_synthesisChannels);
-		output.windowProducts.resize(_blockSamples);
-		spectrumBuffer.resize(_fftBins*std::max(_analysisChannels, _synthesisChannels));
-		timeBuffer.resize(_fftSamples);
+		if (!output.buffer.resize(_blockSamples*_synthesisChannels)) return false;
+		if (!output.windowProducts.resize(_blockSamples)) return false;
+		if (!spectrumBuffer.resize(_fftBins*std::max(_analysisChannels, _synthesisChannels))) return false;
+		if (!timeBuffer.resize(_fftSamples)) return false;
 
-		_analysisWindow.resize(_blockSamples);
-		_synthesisWindow.resize(_blockSamples);
+		if (!_analysisWindow.resize(_blockSamples) || !_synthesisWindow.resize(_blockSamples)) return false;
 		setInterval(intervalSamples ? intervalSamples : blockSamples/4, acg, asymmetry);
 
 		reset();
+		return true;
 	}
 	
 	size_t blockSamples() const {
@@ -456,18 +459,22 @@ struct DynamicSTFT {
 	struct Input {
 		void swap(Input &other) {
 			std::swap(pos, other.pos);
-			std::swap(buffer, other.buffer);
+			buffer.swap(other.buffer);
 		}
 		
+		// Has to succeed before assigning from `other`, which can't report a failure
+		[[nodiscard]] bool reserveFor(const Input &other) {
+			return buffer.reserve(other.buffer.size());
+		}
 		Input & operator=(const Input &other) {
 			pos = other.pos;
-			buffer.assign(other.buffer.begin(), other.buffer.end());
+			(void)buffer.assign(other.buffer.begin(), other.buffer.end());
 			return *this;
 		}
 	private:
 		friend struct DynamicSTFT;
 		size_t pos = 0;
-		std::vector<Sample> buffer;
+		SoLoud::Vector<Sample> buffer;
 	};
 	Input input;
 	
@@ -475,21 +482,25 @@ struct DynamicSTFT {
 	struct Output {
 		void swap(Output &other) {
 			std::swap(pos, other.pos);
-			std::swap(buffer, other.buffer);
-			std::swap(windowProducts, other.windowProducts);
+			buffer.swap(other.buffer);
+			windowProducts.swap(other.windowProducts);
 		}
 
+		// Has to succeed before assigning from `other`, which can't report a failure
+		[[nodiscard]] bool reserveFor(const Output &other) {
+			return buffer.reserve(other.buffer.size()) && windowProducts.reserve(other.windowProducts.size());
+		}
 		Output & operator=(const Output &other) {
 			pos = other.pos;
-			buffer.assign(other.buffer.begin(), other.buffer.end());
-			windowProducts.assign(other.windowProducts.begin(), other.windowProducts.end());
+			(void)buffer.assign(other.buffer.begin(), other.buffer.end());
+			(void)windowProducts.assign(other.windowProducts.begin(), other.windowProducts.end());
 			return *this;
 		}
 	private:
 		friend struct DynamicSTFT;
 		size_t pos = 0;
-		std::vector<Sample> buffer;
-		std::vector<Sample> windowProducts;
+		SoLoud::Vector<Sample> buffer;
+		SoLoud::Vector<Sample> windowProducts;
 	};
 	Output output;
 
@@ -499,11 +510,11 @@ private:
 	size_t _analysisChannels, _synthesisChannels, _inputLengthSamples, _blockSamples, _fftSamples, _fftBins;
 	size_t _defaultInterval = 0;
 
-	std::vector<Sample> _analysisWindow, _synthesisWindow;
+	SoLoud::Vector<Sample> _analysisWindow, _synthesisWindow;
 	size_t _analysisOffset = 0, _synthesisOffset = 0;
 
-	std::vector<Complex> spectrumBuffer;
-	std::vector<Sample> timeBuffer;
+	SoLoud::Vector<Complex> spectrumBuffer;
+	SoLoud::Vector<Sample> timeBuffer;
 
 	size_t _samplesSinceSynthesis = 0, _samplesSinceAnalysis = 0;
 	

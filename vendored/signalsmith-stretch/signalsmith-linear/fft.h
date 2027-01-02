@@ -1,8 +1,11 @@
 #ifndef SIGNALSMITH_AUDIO_LINEAR_FFT_H
 #define SIGNALSMITH_AUDIO_LINEAR_FFT_H
 
+// Modified for SoLoud: uses SoLoud::Vector instead of std::vector, because that ends the program when it runs out of memory and exceptions are
+// disabled. The resize() functions return false if that happens, and the object can't be used then.
+
 #include <complex>
-#include <vector>
+#include "soloud_vector.h"
 #include <cmath>
 
 #if defined(__FAST_MATH__) && (__apple_build_version__ >= 16000000) && (__apple_build_version__ <= 16000099) && !defined(SIGNALSMITH_IGNORE_BROKEN_APPLECLANG)
@@ -105,16 +108,16 @@ struct SimpleFFT {
 	using Complex = std::complex<Sample>;
 	
 	SimpleFFT(size_t size=0) {
-		resize(size);
+		(void)resize(size);
 	}
 	
-	void resize(size_t size) {
-		twiddles.resize(size*3/4);
+	[[nodiscard]] bool resize(size_t size) {
+		if (!twiddles.resize(size*3/4) || !working.resize(size)) return false;
 		for (size_t i = 0; i < size*3/4; ++i) {
 			Sample twiddlePhase = -2*M_PI*i/size;
 			twiddles[i] = std::polar(Sample(1), twiddlePhase);
 		}
-		working.resize(size);
+		return true;
 	}
 	
 	void fft(const Complex *time, Complex *freq) {
@@ -156,8 +159,8 @@ struct SimpleFFT {
 		fftPass<true>(size, 1, inR, inI, outR, outI, workingR, workingI);
 	}
 private:
-	std::vector<Complex> twiddles;
-	std::vector<Complex> working;
+	SoLoud::Vector<Complex> twiddles;
+	SoLoud::Vector<Complex> working;
 	
 	template<bool conjB>
 	static Complex mul(const Complex &a, const Complex &b) {
@@ -290,15 +293,14 @@ struct Pow2FFT {
 	using Complex = std::complex<Sample>;
 	
 	Pow2FFT(size_t size=0) {
-		resize(size);
+		(void)resize(size);
 	}
 	// Allow move, but not copy
 	Pow2FFT(const Pow2FFT &other) = delete;
 	Pow2FFT(Pow2FFT &&other) : tmp(std::move(other.tmp)), simpleFFT(std::move(other.simpleFFT)) {}
 	
-	void resize(size_t size) {
-		simpleFFT.resize(size);
-		tmp.resize(size);
+	[[nodiscard]] bool resize(size_t size) {
+		return simpleFFT.resize(size) && tmp.resize(size);
 	}
 	
 	void fft(const Complex *time, Complex *freq) {
@@ -316,7 +318,7 @@ struct Pow2FFT {
 	}
 
 private:
-	std::vector<Complex> tmp;
+	SoLoud::Vector<Complex> tmp;
 	SimpleFFT<Sample> simpleFFT;
 };
 
@@ -339,29 +341,28 @@ struct SplitFFT {
 	}
 	
 	SplitFFT(size_t size=0) {
-		resize(size);
+		(void)resize(size);
 	}
 	
-	void resize(size_t size) {
+	[[nodiscard]] bool resize(size_t size) {
 		innerSize = 1;
 		outerSize = size;
 
-		dftTmp.resize(0);
-		dftTwists.resize(0);
-		plan.resize(0);
-		if (!size) return;
+		dftTmp.clear();
+		dftTwists.clear();
+		plan.clear();
+		if (!size) return true;
 		
 		// Inner size = largest power of 2 such that either the inner size >= minInnerSize, or we have the target number of splits
 		while (!(outerSize&1) && (outerSize > maxSplit || innerSize < minInnerSize)) {
 			innerSize *= 2;
 			outerSize /= 2;
 		}
-		tmpFreq.resize(size);
-		innerFFT.resize(innerSize);
+		if (!tmpFreq.resize(size) || !innerFFT.resize(innerSize)) return false;
 		
-		outerTwiddles.resize(innerSize*(outerSize - 1));
-		outerTwiddlesR.resize(innerSize*(outerSize - 1));
-		outerTwiddlesI.resize(innerSize*(outerSize - 1));
+		if (!outerTwiddles.resize(innerSize*(outerSize - 1))) return false;
+		if (!outerTwiddlesR.resize(innerSize*(outerSize - 1))) return false;
+		if (!outerTwiddlesI.resize(innerSize*(outerSize - 1))) return false;
 		for (size_t i = 0; i < innerSize; ++i) {
 			for (size_t s = 1; s < outerSize; ++s) {
 				Sample twiddlePhase = Sample(-2*M_PI*i/innerSize*s/outerSize);
@@ -392,26 +393,27 @@ struct SplitFFT {
 			finalStep = StepType::finalOrder5;
 		}
 		
+		if (!plan.reserve(outerSize + 3)) return false; // as many as are added below, at most
 		if (outerSize <= 1) {
-			if (size > 0) plan.push_back(Step{StepType::passthrough, 0});
+			if (size > 0) (void)plan.push_back(Step{StepType::passthrough, 0});
 		} else {
-			plan.push_back({interleaveStep, 0});
-			plan.push_back({StepType::firstFFT, 0});
+			(void)plan.push_back({interleaveStep, 0});
+			(void)plan.push_back({StepType::firstFFT, 0});
 			for (size_t s = 1; s < outerSize; ++s) {
-				plan.push_back({StepType::middleFFT, s*innerSize});
+				(void)plan.push_back({StepType::middleFFT, s*innerSize});
 			}
-			plan.push_back({StepType::twiddles, 0});
-			plan.push_back({finalStep, 0});
+			(void)plan.push_back({StepType::twiddles, 0});
+			(void)plan.push_back({finalStep, 0});
 
 			if (finalStep == StepType::finalOrderN) {
-				dftTmp.resize(outerSize);
-				dftTwists.resize(outerSize);
+				if (!dftTmp.resize(outerSize) || !dftTwists.resize(outerSize)) return false;
 				for (size_t s = 0; s < outerSize; ++s) {
 					Sample dftPhase = Sample(-2*M_PI*s/outerSize);
 					dftTwists[s] = std::polar(Sample(1), dftPhase);
 				}
 			}
 		}
+		return true;
 	}
 	
 	size_t size() const {
@@ -459,10 +461,10 @@ private:
 	InnerFFT innerFFT;
 
 	size_t innerSize, outerSize;
-	std::vector<Complex> tmpFreq;
-	std::vector<Complex> outerTwiddles;
-	std::vector<Sample> outerTwiddlesR, outerTwiddlesI;
-	std::vector<Complex> dftTwists, dftTmp;
+	SoLoud::Vector<Complex> tmpFreq;
+	SoLoud::Vector<Complex> outerTwiddles;
+	SoLoud::Vector<Sample> outerTwiddlesR, outerTwiddlesI;
+	SoLoud::Vector<Complex> dftTwists, dftTmp;
 
 	enum class StepType {
 		passthrough,
@@ -475,7 +477,7 @@ private:
 		StepType type;
 		size_t offset;
 	};
-	std::vector<Step> plan;
+	SoLoud::Vector<Step> plan;
 	
 	template<bool inverse>
 	void fftStep(Step step, const Complex *time, Complex *freq) {
@@ -872,13 +874,11 @@ struct SimpleRealFFT {
 	static constexpr bool prefersSplit = ComplexFFT::prefersSplit;
 
 	SimpleRealFFT(size_t size=0) {
-		resize(size);
+		(void)resize(size);
 	}
 	
-	void resize(size_t size) {
-		complexFft.resize(size);
-		tmpTime.resize(size);
-		tmpFreq.resize(size);
+	[[nodiscard]] bool resize(size_t size) {
+		return complexFft.resize(size) && tmpTime.resize(size) && tmpFreq.resize(size);
 	}
 	
 	void fft(const Sample *time, Complex *freq) {
@@ -936,7 +936,7 @@ struct SimpleRealFFT {
 
 private:
 	ComplexFFT complexFft;
-	std::vector<Complex> tmpTime, tmpFreq;
+	SoLoud::Vector<Complex> tmpTime, tmpFreq;
 };
 
 /// A default power-of-2 FFT, specialised with platform-specific fast implementations where available
@@ -963,16 +963,14 @@ struct RealFFT {
 	}
 	
 	RealFFT(size_t size=0) {
-		resize(size);
+		if (size > 0) (void)resize(size);
 	}
 	
-	void resize(size_t size) {
+	[[nodiscard]] bool resize(size_t size) {
 		size_t hSize = size/2;
-		complexFft.resize(hSize);
-		tmpFreq.resize(hSize);
-		tmpTime.resize(hSize);
+		if (!complexFft.resize(hSize) || !tmpFreq.resize(hSize) || !tmpTime.resize(hSize)) return false;
 		
-		twiddles.resize(hSize/2 + 1);
+		if (!twiddles.resize(hSize/2 + 1)) return false;
 		
 		if (!halfBinShift) {
 			for (size_t i = 0; i < twiddles.size(); ++i) {
@@ -985,12 +983,13 @@ struct RealFFT {
 				twiddles[i] = std::polar(Sample(1), rotPhase);
 			}
 	
-			halfBinTwists.resize(hSize);
+			if (!halfBinTwists.resize(hSize)) return false;
 			for (size_t i = 0; i < hSize; ++i) {
 				Sample twistPhase = -2*M_PI*i/size;
 				halfBinTwists[i] = std::polar(Sample(1), twistPhase);
 			}
 		}
+		return true;
 	}
 	
 	size_t size() const {
@@ -1354,8 +1353,8 @@ private:
 	ComplexFFT complexFft;
 
 	static constexpr bool complexPrefersSplit = ComplexFFT::prefersSplit;
-	std::vector<Complex> tmpFreq, tmpTime;
-	std::vector<Complex> twiddles, halfBinTwists;
+	SoLoud::Vector<Complex> tmpFreq, tmpTime;
+	SoLoud::Vector<Complex> twiddles, halfBinTwists;
 };
 
 template<typename Sample, bool splitComputation=false>

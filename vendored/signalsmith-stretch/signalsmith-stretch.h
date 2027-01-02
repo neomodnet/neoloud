@@ -1,9 +1,13 @@
 #ifndef SIGNALSMITH_STRETCH_H
 #define SIGNALSMITH_STRETCH_H
 
+// Modified for SoLoud: uses SoLoud::Vector instead of std::vector, because that ends the program when it runs out of memory and exceptions are
+// disabled. configure() and the presets return false if that happens, and the object can't be used then. They also allocate everything that is
+// needed later, so that nothing else can fail.
+
 #include "signalsmith-linear/stft.h" // https://github.com/Signalsmith-Audio/linear
 
-#include <vector>
+#include "soloud_vector.h"
 #include <array>
 #include <algorithm>
 #include <functional>
@@ -52,7 +56,7 @@ struct SignalsmithStretch {
 		stashedOutput = stft.output;
 		
 		prevInputOffset = -1;
-		_channelBands.assign(_channelBands.size(), Band());
+		(void)_channelBands.assign(_channelBands.size(), Band());
 		silenceCounter = 0;
 		didSeek = false;
 		blockProcess = {};
@@ -60,37 +64,37 @@ struct SignalsmithStretch {
 	}
 
 	// Configures using a default preset
-	void presetDefault(int nChannels, Sample sampleRate, bool splitComputation=false) {
-		configure(nChannels, static_cast<int>(sampleRate*0.12), static_cast<int>(sampleRate*0.03), splitComputation);
+	[[nodiscard]] bool presetDefault(int nChannels, Sample sampleRate, bool splitComputation=false) {
+		return configure(nChannels, static_cast<int>(sampleRate*0.12), static_cast<int>(sampleRate*0.03), splitComputation);
 	}
-	void presetCheaper(int nChannels, Sample sampleRate, bool splitComputation=true) {
-		configure(nChannels, static_cast<int>(sampleRate*0.1), static_cast<int>(sampleRate*0.04), splitComputation);
+	[[nodiscard]] bool presetCheaper(int nChannels, Sample sampleRate, bool splitComputation=true) {
+		return configure(nChannels, static_cast<int>(sampleRate*0.1), static_cast<int>(sampleRate*0.04), splitComputation);
 	}
 
 	// Manual setup
-	void configure(int nChannels, int blockSamples, int intervalSamples, bool splitComputation=false) {
+	[[nodiscard]] bool configure(int nChannels, int blockSamples, int intervalSamples, bool splitComputation=false) {
 		_splitComputation = splitComputation;
 		channels = nChannels;
-		stft.configure(channels, channels, blockSamples, intervalSamples + 1);
+		if (!stft.configure(channels, channels, blockSamples, intervalSamples + 1)) return false;
 		stft.setInterval(intervalSamples, stft.kaiser);
 		stft.reset(Sample(0.1));
+		if (!stashedInput.reserveFor(stft.input) || !stashedOutput.reserveFor(stft.output)) return false;
 		stashedInput = stft.input;
 		stashedOutput = stft.output;
 
 		bands = int(stft.bands());
-		_channelBands.assign(bands*channels, Band());
+		if (!_channelBands.assign(bands*channels, Band())) return false;
 		
-		peaks.reserve(bands/2);
-		energy.resize(bands);
-		smoothedEnergy.resize(bands);
-		outputMap.resize(bands);
-		channelPredictions.resize(channels*bands);
+		if (!peaks.reserve(bands/2 + 1)) return false; // there is at least one other band between two peaks
+		if (!energy.resize(bands) || !smoothedEnergy.resize(bands)) return false;
+		if (!outputMap.resize(bands)) return false;
+		if (!channelPredictions.resize(channels*bands)) return false;
 
 		blockProcess = {};
-		formantMetric.resize(bands + 2);
+		if (!formantMetric.resize(bands + 2)) return false;
 
-		tmpProcessBuffer.resize(blockSamples + intervalSamples);
-		tmpPreRollBuffer.resize(outputLatency()*channels);
+		if (!tmpProcessBuffer.resize(blockSamples + intervalSamples)) return false;
+		return tmpPreRollBuffer.resize(outputLatency()*channels);
 	}
 	// For querying the existing config
 	int blockSamples() const {
@@ -138,8 +142,8 @@ struct SignalsmithStretch {
 	// You should ideally feed it `seekLength()` frames of input, unless it's directly after a `.reset()` (in which case `.outputSeek()` might be a better choice)
 	template<class Inputs>
 	void seek(Inputs &&inputs, int inputSamples, double playbackRate) {
-		tmpProcessBuffer.resize(0);
-		tmpProcessBuffer.resize(stft.blockSamples() + stft.defaultInterval());
+		tmpProcessBuffer.clear();
+		(void)tmpProcessBuffer.resize(stft.blockSamples() + stft.defaultInterval());
 
 		int startIndex = std::max<int>(0, inputSamples - int(tmpProcessBuffer.size())); // start position in input
 		int padStart = int(tmpProcessBuffer.size() + startIndex) - inputSamples; // start position in tmpProcessBuffer
@@ -181,7 +185,7 @@ struct SignalsmithStretch {
 		int seekSamples = inputLength - surplusInput;
 		seek(inputs, seekSamples, playbackRate);
 		
-		tmpPreRollBuffer.resize(outputLatency()*channels);
+		(void)tmpPreRollBuffer.resize(outputLatency()*channels);
 		struct BufferOutput {
 			Sample *samples;
 			int length;
@@ -215,7 +219,7 @@ struct SignalsmithStretch {
 		auto copyInput = [&](int toIndex){
 
 			int length = std::min<int>(int(stft.blockSamples() + stft.defaultInterval()), toIndex - prevCopiedInput);
-			tmpProcessBuffer.resize(length);
+			(void)tmpProcessBuffer.resize(length);
 			int offset = toIndex - length;
 			for (int c = 0; c < channels; ++c) {
 				auto &&inputBuffer = inputs[c];
@@ -440,7 +444,7 @@ struct SignalsmithStretch {
 		if (outputBlock > 0) process(zeros, outputBlock*playbackRate, outputs, outputBlock);
 
 		int tailSamples = outputSamples - outputBlock; // at most one interval
-		tmpProcessBuffer.resize(tailSamples);
+		(void)tmpProcessBuffer.resize(tailSamples);
 		stft.finishOutput(1);
 		for (int c = 0; c < channels; ++c) {
 			stft.readOutput(c, tailSamples, tmpProcessBuffer.data());
@@ -521,7 +525,7 @@ private:
 	typename STFT::Input stashedInput;
 	typename STFT::Output stashedOutput;
 	
-	std::vector<Sample> tmpProcessBuffer, tmpPreRollBuffer;
+	SoLoud::Vector<Sample> tmpProcessBuffer, tmpPreRollBuffer;
 
 	int channels = 0, bands = 0;
 	int prevInputOffset = -1;
@@ -540,7 +544,7 @@ private:
 		Complex output{0};
 		Sample inputEnergy;
 	};
-	std::vector<Band> _channelBands;
+	SoLoud::Vector<Band> _channelBands;
 	Band * bandsForChannel(int channel) {
 		return _channelBands.data() + channel*bands;
 	}
@@ -582,12 +586,12 @@ private:
 	struct Peak {
 		Sample input, output;
 	};
-	std::vector<Peak> peaks;
-	std::vector<Sample> energy, smoothedEnergy;
+	SoLoud::Vector<Peak> peaks;
+	SoLoud::Vector<Sample> energy, smoothedEnergy;
 	struct PitchMapPoint {
 		Sample inputBin, freqGrad;
 	};
-	std::vector<PitchMapPoint> outputMap;
+	SoLoud::Vector<PitchMapPoint> outputMap;
 	
 	struct Prediction {
 		Sample energy = 0;
@@ -602,7 +606,7 @@ private:
 			return phase*std::sqrt(energy/phaseNorm);
 		}
 	};
-	std::vector<Prediction> channelPredictions;
+	SoLoud::Vector<Prediction> channelPredictions;
 	Prediction * predictionsForChannel(int c) {
 		return channelPredictions.data() + c*bands;
 	}
@@ -857,7 +861,7 @@ private:
 	
 	// Identifies spectral peaks using energy across all channels
 	void findPeaks() {
-		peaks.resize(0);
+		peaks.clear();
 		
 		int start = 0;
 		while (start < bands) {
@@ -871,7 +875,7 @@ private:
 				}
 				Sample avgBand = bandSum/energySum;
 				Sample avgFreq = bandToFreq(avgBand);
-				peaks.emplace_back(Peak{avgBand, freqToBand(mapFreq(avgFreq))});
+				(void)peaks.push_back(Peak{avgBand, freqToBand(mapFreq(avgFreq))});
 
 				start = end;
 			}
@@ -967,7 +971,7 @@ private:
 	
 	Sample freqEstimate;
 	
-	std::vector<Sample> formantMetric;
+	SoLoud::Vector<Sample> formantMetric;
 	Sample formantBaseFreq = 0;
 	void updateFormants(size_t step) {
 		if (step-- == 0) {
