@@ -835,7 +835,6 @@ unsigned int Soloud::resampleVoicePrecise_internal(AudioSourceInstance *voice,
 	// With no output buffer (tick-only mode) only the position advances
 	if (outputBuffer)
 	{
-		// Resample all channels using SIMD-optimized implementation
 		// Create offset pointers for each channel (accounting for current read position)
 		float *srcChannelsOffset[MAX_CHANNELS];
 		for (unsigned int ch = 0; ch < voice->mChannels; ch++)
@@ -843,8 +842,21 @@ unsigned int Soloud::resampleVoicePrecise_internal(AudioSourceInstance *voice,
 			srcChannelsOffset[ch] = voice->getResampleBuffer(ch) + voice->mResampleBufferPos;
 		}
 
-		mMixer->resample_channels(srcChannelsOffset, outputBuffer, outputStride, voice->mChannels, safeOutputCount, voice->mPreciseSrcPosition, stepSize,
-		                          availableInput, lookaheadSamples);
+		if (stepSize == 1.0 && voice->mPreciseSrcPosition == 0.0)
+		{
+			// Every output sample falls on a source sample, which all resamplers leave as it is. A voice that an earlier rate left between two
+			// samples stays there, and keeps being interpolated.
+			for (unsigned int ch = 0; ch < voice->mChannels; ch++)
+			{
+				memcpy(outputBuffer + (size_t)ch * outputStride, srcChannelsOffset[ch], safeOutputCount * sizeof(float));
+			}
+		}
+		else
+		{
+			// Resample all channels using SIMD-optimized implementation
+			mMixer->resample_channels(srcChannelsOffset, outputBuffer, outputStride, voice->mChannels, safeOutputCount, voice->mPreciseSrcPosition, stepSize,
+			                          availableInput, lookaheadSamples);
+		}
 	}
 
 	// Update position tracking with precise accumulation
@@ -995,12 +1007,6 @@ void Soloud::mixBus_internal(float *aBuffer, unsigned int aSamplesToRead, unsign
 
 			if (isAudible)
 			{
-				// Clear the chunk area in voice scratch buffer
-				for (unsigned int ch = 0; ch < voice->mChannels; ch++)
-				{
-					memset(voiceScratch + ch * aBufferSize + totalProduced, 0, chunkOutput * sizeof(float));
-				}
-
 				// Resample this chunk from source sample rate to output sample rate
 				unsigned int samplesProduced = resampleVoicePrecise_internal(voice,
 				                                                             voiceScratch + totalProduced, // Offset into scratch buffer
